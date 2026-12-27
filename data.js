@@ -1,57 +1,24 @@
 window.DEFAULT_FITNES = {
   "gear": {
-    "50mm": {
-      "label": "50mm gear",
+    "standard_bb": {
+      "label": "Standardna oprema (Barbell / Dumbbell)",
       "bars": [
         {
-          "id": "bar50",
-          "name": "50mm palica",
-          "weight": 4.0,
+          "id": "std_db",
+          "name": "Ročka (Dumbbell)",
+          "weight": 2.0,
           "qty": 2
-        }
-      ],
-      "plates": [
-        {
-          "weight": 5.0,
-          "qty": 4
         },
         {
-          "weight": 2.5,
-          "qty": 4
-        },
-        {
-          "weight": 1.25,
-          "qty": 4
-        },
-        {
-          "weight": 0.5,
-          "qty": 8
-        }
-      ]
-    },
-    "beton": {
-      "label": "Beton gear",
-      "bars": [
-        {
-          "id": "beton_db",
-          "name": "Beton ročka (dumbbell)",
-          "weight": 0.5,
-          "qty": 4
-        },
-        {
-          "id": "beton_bb",
-          "name": "Beton dolga palica (barbell)",
-          "weight": 2.5,
+          "id": "std_bb",
+          "name": "Dolga palica (Barbell)",
+          "weight": 10.0,
           "qty": 1
         }
       ],
       "plates": [
         {
-          "weight": 15.0,
-          "qty": 2
-        },
-        {
-          "weight": 7.5,
+          "weight": 10.0,
           "qty": 2
         },
         {
@@ -60,22 +27,22 @@ window.DEFAULT_FITNES = {
         },
         {
           "weight": 2.5,
-          "qty": 14
+          "qty": 4
         },
         {
           "weight": 1.25,
-          "qty": 10
+          "qty": 4
         },
         {
-          "weight": 1.0,
+          "weight": 0.5,
           "qty": 4
         }
       ],
       "microBags": [
         {
-          "name": "Vrečki vijakov (2×180g na ročko)",
-          "weight": 0.36,
-          "qty": 4
+          "name": "Micro uteži",
+          "weight": 0.25,
+          "qty": 2
         }
       ]
     }
@@ -83,7 +50,7 @@ window.DEFAULT_FITNES = {
   "days": {
     "PUSH": {
       "cardio": {
-        "name": "10 min bike (spikes at 3 & 7 min)",
+        "name": "10 min kolo (intervala ob 3. in 7. min)",
         "minutes": 10,
         "spikes": [
           3,
@@ -93,82 +60,81 @@ window.DEFAULT_FITNES = {
       "exercises": [
         {
           "id": "p1",
-          "name": "Incline (36° mid markers) Dumbbell Bench Press",
-          "sets": 5,
+          "name": "Bench Press (Dumbbell / Barbell)",
+          "sets": 3,
           "minReps": 8,
           "maxReps": 12,
           "prevReps": [
-            12,
-            12,
-            12,
-            12,
-            12
+            8,
+            8,
+            8
           ],
-          "gearKey": "50mm",
+          "gearKey": "std_db",
           "count": 2,
-          "weightKg": 21.0,
+          "weightKg": 10.0,
           "microBag": false,
-          "note": "Added 24.11.26",
+          "note": "Začetna teža",
           "restSec": 180
         },
         {
           "id": "p2",
-          "name": "Standing Barbell Overhead Press",
-          "sets": 2,
+          "name": "Overhead Shoulder Press",
+          "sets": 3,
           "minReps": 8,
           "maxReps": 12,
           "prevReps": [
-            12,
-            12
+            8,
+            8,
+            8
           ],
-          "gearKey": "beton_bb",
+          "gearKey": "std_bb",
           "count": 1,
-          "weightKg": 37.5,
+          "weightKg": 15.0,
           "microBag": false,
-          "note": "Added 16.11.26",
+          "note": "Začetna teža",
           "restSec": 180
         },
         {
           "id": "p3",
-          "name": "Bench (90°) Dumbbell Lateral Raises",
+          "name": "Dumbbell Lateral Raises",
           "sets": 3,
-          "minReps": 8,
-          "maxReps": 12,
+          "minReps": 10,
+          "maxReps": 15,
           "prevReps": [
-            11,
-            11,
-            11
+            10,
+            10,
+            10
           ],
-          "gearKey": "beton_db",
+          "gearKey": "std_db",
           "count": 2,
-          "weightKg": 8.0,
+          "weightKg": 4.0,
           "microBag": false,
-          "note": "No increase till proper 8kg",
-          "restSec": 180
+          "note": "Kontroliran dvig",
+          "restSec": 120
         },
         {
           "id": "p4",
-          "name": "Skull Crushers (two dumbbells) on bench (0°)",
+          "name": "Triceps Extensions / Skull Crushers",
           "sets": 3,
           "minReps": 8,
           "maxReps": 12,
           "prevReps": [
-            11,
-            11,
-            11
+            8,
+            8,
+            8
           ],
-          "gearKey": "beton_db",
+          "gearKey": "std_db",
           "count": 2,
-          "weightKg": 8.0,
+          "weightKg": 5.0,
           "microBag": false,
-          "note": "Matching laterals (mixed)",
-          "restSec": 0
+          "note": "Začetna teža",
+          "restSec": 120
         }
       ]
     },
     "PULL": {
       "cardio": {
-        "name": "10 min bike (spikes at 3 & 7 min)",
+        "name": "10 min kolo (intervala ob 3. in 7. min)",
         "minutes": 10,
         "spikes": [
           3,
@@ -178,7 +144,7 @@ window.DEFAULT_FITNES = {
       "exercises": [
         {
           "id": "u1",
-          "name": "Bench Supported Chest Barbell Bent Over Rows (36°)",
+          "name": "Bent-Over Barbell Rows",
           "sets": 3,
           "minReps": 8,
           "maxReps": 12,
@@ -187,16 +153,16 @@ window.DEFAULT_FITNES = {
             8,
             8
           ],
-          "gearKey": "beton_bb",
+          "gearKey": "std_bb",
           "count": 1,
-          "weightKg": 74.5,
+          "weightKg": 20.0,
           "microBag": false,
-          "note": "Increased by 2 kg on 19.12.26",
+          "note": "Raven hrbet",
           "restSec": 180
         },
         {
           "id": "u2",
-          "name": "Single-Arm Dumbbell Rows On Bench",
+          "name": "Single-Arm Dumbbell Rows",
           "sets": 3,
           "minReps": 8,
           "maxReps": 12,
@@ -205,54 +171,36 @@ window.DEFAULT_FITNES = {
             8,
             8
           ],
-          "gearKey": "50mm",
+          "gearKey": "std_db",
           "count": 1,
-          "weightKg": 31.3,
+          "weightKg": 10.0,
           "microBag": false,
-          "note": "Increased by 2 kg on 23.12.26",
-          "restSec": 180
+          "note": "Na klopi",
+          "restSec": 120
         },
         {
           "id": "u3",
-          "name": "Dumbbell Curls",
+          "name": "Dumbbell Bicep Curls",
           "sets": 3,
           "minReps": 8,
           "maxReps": 12,
           "prevReps": [
-            9,
-            9,
-            9
+            8,
+            8,
+            8
           ],
-          "gearKey": "beton_db",
+          "gearKey": "std_db",
           "count": 2,
-          "weightKg": 13.36,
-          "microBag": true,
-          "note": "24.12.26 Micro bag (2×180g) stepping stone -> next 15.5kg",
-          "restSec": 180
-        },
-        {
-          "id": "u4",
-          "name": "Hammer Curls",
-          "sets": 3,
-          "minReps": 8,
-          "maxReps": 12,
-          "prevReps": [
-            9,
-            9,
-            9
-          ],
-          "gearKey": "beton_db",
-          "count": 2,
-          "weightKg": 13.36,
-          "microBag": true,
-          "note": "24.12.26 Micro bag (2×180g) stepping stone -> next 15.5kg",
-          "restSec": 180
+          "weightKg": 6.0,
+          "microBag": false,
+          "note": "Začetna teža",
+          "restSec": 120
         }
       ]
     },
     "LEGS": {
       "cardio": {
-        "name": "10 min bike (spikes at 3 & 7 min)",
+        "name": "10 min kolo (intervala ob 3. in 7. min)",
         "minutes": 10,
         "spikes": [
           3,
@@ -265,72 +213,54 @@ window.DEFAULT_FITNES = {
           "name": "Romanian Deadlift",
           "sets": 3,
           "minReps": 6,
-          "maxReps": 8,
+          "maxReps": 10,
+          "prevReps": [
+            6,
+            6,
+            6
+          ],
+          "gearKey": "std_bb",
+          "count": 1,
+          "weightKg": 25.0,
+          "microBag": false,
+          "note": "Počasen spust",
+          "restSec": 180
+        },
+        {
+          "id": "l2",
+          "name": "Goblet Squats / Step-Ups",
+          "sets": 3,
+          "minReps": 8,
+          "maxReps": 12,
           "prevReps": [
             8,
             8,
             8
           ],
-          "gearKey": "beton_bb",
+          "gearKey": "std_db",
           "count": 1,
-          "weightKg": 74.5,
+          "weightKg": 10.0,
           "microBag": false,
-          "note": "Matching rows",
-          "restSec": 180
-        },
-        {
-          "id": "l2",
-          "name": "Dumbbell Step-Ups onto Bench",
-          "sets": 3,
-          "minReps": 8,
-          "maxReps": 12,
-          "prevReps": [
-            10,
-            10,
-            10
-          ],
-          "gearKey": "beton_db",
-          "count": 2,
-          "weightKg": 13.36,
-          "microBag": true,
-          "note": "24.12.26 Micro bag add",
+          "note": "Začetna teža",
           "restSec": 180
         },
         {
           "id": "l3",
-          "name": "Situps on bench (flat) dumbbell",
+          "name": "Plank / Hanging Leg Raises",
           "sets": 3,
           "minReps": 8,
-          "maxReps": 12,
+          "maxReps": 15,
           "prevReps": [
-            12,
-            12,
-            12
-          ],
-          "gearKey": "beton_db",
-          "count": 2,
-          "weightKg": 13.36,
-          "microBag": true,
-          "note": "24.12.26 Micro bag add",
-          "restSec": 180
-        },
-        {
-          "id": "l4",
-          "name": "Hanging Leg Raise",
-          "sets": 3,
-          "minReps": 8,
-          "maxReps": 12,
-          "prevReps": [
-            12,
-            12,
-            12
+            8,
+            8,
+            8
           ],
           "gearKey": "bw",
           "count": 1,
           "weightKg": 0,
           "microBag": false,
-          "note": "Knee raises for now, 1 sec pause",
-          "restSec": 120
+          "note": "Lastna teža",
+          "restSec": 90
         }
       ]
     }

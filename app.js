@@ -10,24 +10,26 @@ function saveStore() {
   localStorage.setItem('fitnes_cur_setup', JSON.stringify(currentSetup));
 }
 
-function beep(freqs = new Array(660, 880)) {
+function beep(freqs = new Array(780, 1046), repeats = 3) {
   try {
     if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
     if (audioCtx.state === 'suspended') audioCtx.resume();
-    freqs.forEach((f, i) => {
-      const o = audioCtx.createOscillator(), g = audioCtx.createGain();
-      o.frequency.value = f;
-      const t0 = audioCtx.currentTime + i * 0.12;
-      g.gain.setValueAtTime(0.12, t0);
-      g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.15);
-      o.connect(g); g.connect(audioCtx.destination);
-      o.start(t0); o.stop(t0 + 0.15);
-    });
-    navigator.vibrate?.(new Array(150, 80, 150));
+    for (let r = 0; r < repeats; r++) {
+      const burstOffset = r * 0.55;
+      freqs.forEach((f, i) => {
+        const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+        o.type = i % 2 === 0 ? 'triangle' : 'square';
+        o.frequency.value = f;
+        const t0 = audioCtx.currentTime + burstOffset + i * 0.11;
+        g.gain.setValueAtTime(0.36, t0);
+        g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.16);
+        o.connect(g); g.connect(audioCtx.destination);
+        o.start(t0); o.stop(t0 + 0.16);
+      });
+    }
+    navigator.vibrate?.(new Array(260, 120, 260, 120, 360));
   } catch (e) {}
 }
-
-let activeRestTarget = null; // { exId, setIdx }
 
 function startTimer(sec, mode = 'rest', target = null) {
   clearInterval(timerInt);
@@ -67,12 +69,23 @@ function startTimer(sec, mode = 'rest', target = null) {
   }, 1000);
 }
 
+function findBarAndGroup(gearKey) {
+  for (const [gKey, g] of Object.entries(store.gear)) {
+    if (gKey === gearKey) return { group: g, bar: g.bars[0] || { weight: 0 } };
+    const foundBar = (g.bars || []).find(b => b.id === gearKey);
+    if (foundBar) return { group: g, bar: foundBar };
+  }
+  const firstGroup = Object.values(store.gear)[0];
+  return { group: firstGroup, bar: firstGroup?.bars?.[0] || { weight: 0 } };
+}
+
 function computeLoad(gearKey, count, targetKg, allowMicro) {
   if (gearKey === 'bw') return { actual: 0, micro: 0, perSide: {}, formula: 'Bodyweight' };
-  const is50 = gearKey === '50mm';
-  const barW = is50 ? 4.0 : (gearKey === 'beton_db' ? 0.5 : 2.5);
-  const pool = JSON.parse(JSON.stringify(store.gear[is50 ? '50mm' : 'beton'].plates)).sort((a, b) => b.weight - a.weight);
-  const microAdd = (!is50 && allowMicro) ? 0.36 : 0;
+  const { group, bar } = findBarAndGroup(gearKey);
+  const barW = bar ? bar.weight : 0;
+  const pool = JSON.parse(JSON.stringify(group.plates || [])).sort((a, b) => b.weight - a.weight);
+  const microWeight = (group.microBags && group.microBags[0]) ? group.microBags[0].weight : 0;
+  const microAdd = (allowMicro && microWeight > 0) ? microWeight : 0;
   let rem = Math.max(0, (targetKg - barW - microAdd) / 2);
   const perSide = {};
   for (const p of pool) {
@@ -82,7 +95,7 @@ function computeLoad(gearKey, count, targetKg, allowMicro) {
   }
   const actual = +(barW + microAdd + Object.entries(perSide).reduce((s, [w, q]) => s + parseFloat(w) * q * 2, 0)).toFixed(2);
   const parts = Object.entries(perSide).sort((a, b) => b[0] - a[0]).map(([w, q]) => q > 1 ? `${q}×(${w})` : `${w}`);
-  const formula = (parts.length ? parts.join('+') + '+' : '') + `bar${microAdd ? '+0.36kg' : ''} = ${actual}kg`;
+  const formula = (parts.length ? parts.join('+') + '+' : '') + `bar${microAdd ? `+${microAdd}kg` : ''} = ${actual}kg`;
   return { actual, micro: microAdd, perSide, formula };
 }
 
@@ -137,7 +150,7 @@ function renderPrep() {
 
   const bump = document.getElementById('bumpWeightBtn');
   if (bump) bump.onclick = () => {
-    ex.weightKg = nextKg; if (ex.microBag) ex.microBag = false;
+    ex.weightKg = nextKg; ex.justBumped = true; if (ex.microBag) ex.microBag = false;
     const d = new Date();
     ex.note = `Added ${String(d.getDate()).padStart(2,'0')}.${String(d.getMonth()+1).padStart(2,'0')}.${String(d.getFullYear()).slice(-2)} -> ${nextKg}kg`;
     saveStore(); renderPrep();
@@ -189,6 +202,15 @@ function renderSession() {
         if (btn.dataset.act === 'ok') {
           st.done = true;
           ex.prevReps[i] = st.reps;
+          if (i === 0 && ex.justBumped) {
+            for (let k = 1; k < sessionState[ex.id].length; k++) {
+              if (!sessionState[ex.id][k].done) {
+                sessionState[ex.id][k].reps = st.reps;
+                ex.prevReps[k] = st.reps;
+              }
+            }
+            ex.justBumped = false;
+          }
           saveStore();
           if (ex.restSec > 0) {
             const nextSet = sessionState[ex.id].findIndex((x, k) => k > i && !x.done);
@@ -227,14 +249,35 @@ function renderGear() {
   const root = document.getElementById('gearList'); root.innerHTML = '';
   Object.entries(store.gear).forEach(([key, g]) => {
     const card = document.createElement('div'); card.className = 'card';
-    card.innerHTML = `<h2>${g.label}</h2>` + g.bars.map(b => `<div class="gear-row"><span>${b.name} (${b.weight} kg)</span><span>${b.qty}×</span></div>`).join('') +
+    card.innerHTML = `<h2>${g.label}</h2>` +
+      g.bars.map((b, bi) => `<div class="gear-row"><span>${b.name} (${b.weight} kg)</span><div class="row"><button type="button" data-bg="${key}" data-bi="${bi}" data-d="-1">-</button><strong>${b.qty}×</strong><button type="button" data-bg="${key}" data-bi="${bi}" data-d="1">+</button></div></div>`).join('') +
       g.plates.map((p, idx) => `<div class="gear-row"><span>Plošča <strong>${p.weight} kg</strong></span><div class="row"><button type="button" data-g="${key}" data-i="${idx}" data-d="-1">-</button><strong>${p.qty}×</strong><button type="button" data-g="${key}" data-i="${idx}" data-d="1">+</button></div></div>`).join('') +
-      (g.microBags ? g.microBags.map(m => `<div class="gear-row"><span>${m.name} (+${m.weight} kg)</span><span>${m.qty}×</span></div>`).join('') : '');
+      `<div class="row" style="margin-top:6px;"><input type="number" step="0.25" placeholder="Nova plošča (kg)" id="newPl_${key}"><button type="button" class="btn-blue" data-addpl="${key}">+ Dodaj ploščo</button></div>`;
+    card.querySelectorAll('button[data-bg]').forEach(btn => {
+      btn.onclick = () => { const b = store.gear[btn.dataset.bg].bars[parseInt(btn.dataset.bi, 10)]; b.qty = Math.max(1, b.qty + parseInt(btn.dataset.d, 10)); saveStore(); renderGear(); };
+    });
     card.querySelectorAll('button[data-g]').forEach(btn => {
       btn.onclick = () => { const item = store.gear[btn.dataset.g].plates[parseInt(btn.dataset.i, 10)]; item.qty = Math.max(0, item.qty + parseInt(btn.dataset.d, 10)); saveStore(); renderGear(); solvePlates(); };
     });
+    card.querySelector('button[data-addpl]').onclick = () => {
+      const w = parseFloat(document.getElementById('newPl_' + key).value);
+      if (w > 0) { store.gear[key].plates.push({ weight: w, qty: 2 }); saveStore(); renderGear(); }
+    };
     root.appendChild(card);
   });
+  const cfgCard = document.createElement('div'); cfgCard.className = 'card';
+  cfgCard.innerHTML = `<h2>Varnostna kopija (lokalno v telefonu)</h2><p style="font-size:12.5px;color:#94a3b8;">Tvoja oprema, teže in vaje so shranjene izključno lokalno v napravi (niso na GitHubu).</p><div class="row"><button type="button" id="exportJsonBtn" class="btn-blue">Izvozi JSON</button><button type="button" id="importJsonBtn">Uvozi JSON</button></div>`;
+  cfgCard.querySelector('#exportJsonBtn').onclick = () => {
+    const txt = JSON.stringify(store);
+    navigator.clipboard?.writeText(txt);
+    alert('Varnostna kopija opreme in treningov je kopirana v odložišče!');
+  };
+  cfgCard.querySelector('#importJsonBtn').onclick = () => {
+    const raw = prompt('Prilepi shranjen JSON:');
+    if (!raw) return;
+    try { store = JSON.parse(raw); saveStore(); renderGear(); alert('Podatki uspešno uvoženi!'); } catch (e) { alert('Neveljaven JSON.'); }
+  };
+  root.appendChild(cfgCard);
 }
 
 function switchTab(id) {
@@ -243,7 +286,18 @@ function switchTab(id) {
   if (id === 'prep') renderPrep(); if (id === 'session') renderSession(); if (id === 'calc') solvePlates(); if (id === 'gear') renderGear();
 }
 
+function populateCalcSelect() {
+  const sel = document.getElementById('calcGear');
+  if (!sel) return;
+  const opts = [];
+  Object.entries(store.gear).forEach(([gKey, g]) => {
+    (g.bars || []).forEach(b => opts.push(`<option value="${b.id}">${g.label}: ${b.name} (${b.weight} kg)</option>`));
+  });
+  if (opts.length) sel.innerHTML = opts.join('');
+}
+
 document.addEventListener('DOMContentLoaded', () => {
+  populateCalcSelect();
   document.querySelectorAll('.tab').forEach(t => t.onclick = () => switchTab(t.dataset.tab));
   document.querySelectorAll('.day-btn').forEach(b => { b.onclick = () => { document.querySelectorAll('.day-btn').forEach(x => x.classList.remove('active')); b.classList.add('active'); activeDay = b.dataset.day; prepIdx = 0; renderPrep(); renderSession(); }; });
   document.getElementById('timerPill').onclick = () => startTimer(0);
