@@ -1,3 +1,48 @@
+
+let gdocsCfg = JSON.parse(localStorage.getItem('fitnes_gdocs_cfg') || 'null') || { scriptUrl: '', docId: '', docUrl: '', lastSync: '' };
+function saveGdocsCfg() { localStorage.setItem('fitnes_gdocs_cfg', JSON.stringify(gdocsCfg)); }
+
+async function syncToGoogleDocs(silent = false) {
+  if (!gdocsCfg.scriptUrl) {
+    if (!silent) alert('Najprej v zavihku Oprema prilepi svoj Google Apps Script URL.');
+    return;
+  }
+  const btn = document.getElementById('syncGdocsBtn');
+  if (btn) btn.textContent = '⏳ Sinhroniziram...';
+  try {
+    const daysPayload = {};
+    Object.entries(store.days).forEach(([k, d]) => {
+      daysPayload[k] = {
+        cardio: d.cardio,
+        exercises: d.exercises.map(ex => ({
+          ...ex,
+          formula: computeLoad(ex.gearKey, ex.count, ex.weightKg, ex.microBag).formula
+        }))
+      };
+    });
+    const res = await fetch(gdocsCfg.scriptUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ docId: gdocsCfg.docId || '', days: daysPayload })
+    });
+    const data = await res.json();
+    if (data && data.ok) {
+      if (data.docId) gdocsCfg.docId = data.docId;
+      if (data.docUrl) gdocsCfg.docUrl = data.docUrl;
+      gdocsCfg.lastSync = data.syncedAt || new Date().toLocaleString('sl-SI');
+      saveGdocsCfg();
+      if (!silent) alert('Google Dokument uspešno posodobljen! (' + gdocsCfg.lastSync + ')');
+      if (!document.getElementById('tab-gear').hidden) renderGear();
+    } else if (!silent) {
+      alert('Napaka pri sinhronizaciji: ' + (data?.error || 'Neznana napaka'));
+    }
+  } catch (e) {
+    if (!silent) alert('Povezava ni uspela. Preveri Apps Script URL in dostop (Anyone).');
+  } finally {
+    if (btn) btn.textContent = '☁️ Sinhroniziraj Google Doc';
+  }
+}
+
 let store = null;
 try {
   const raw = JSON.parse(localStorage.getItem('fitnes_store_v2') || 'null');
@@ -241,6 +286,13 @@ function renderSession() {
     document.getElementById('skipCardioBtn').onclick = () => { sessionState[cardioKey] = 'skipped'; renderSession(); };
     document.getElementById('startCardioBtn').onclick = () => { sessionState[cardioKey] = 'running'; startTimer(day.cardio.minutes * 60, 'cardio'); };
   }
+  const syncWrap = document.createElement('div');
+  syncWrap.className = 'row';
+  syncWrap.style.marginTop = '6px';
+  syncWrap.innerHTML = `<button type="button" id="syncGdocsBtn" class="btn-blue" style="flex:1;">☁️ Sinhroniziraj Google Doc</button>` +
+    (gdocsCfg.docUrl ? `<a href="${gdocsCfg.docUrl}" target="_blank"><button type="button">📄 Odpri Doc</button></a>` : '');
+  cCard.appendChild(syncWrap);
+  document.getElementById('syncGdocsBtn').onclick = () => syncToGoogleDocs(false);
 }
 
 function solvePlates() {
@@ -284,6 +336,18 @@ function renderGear() {
     try { store = JSON.parse(raw); saveStore(); renderGear(); alert('Podatki uspešno uvoženi!'); } catch (e) { alert('Neveljaven JSON.'); }
   };
   root.appendChild(cfgCard);
+  const gdCard = document.createElement('div'); gdCard.className = 'card';
+  gdCard.innerHTML = `<h2>☁️ Google Docs sinhronizacija</h2>
+    <p style="font-size:12.5px;color:#94a3b8;">Prilepi svoj Google Apps Script Web App URL. Ob kliku se v tvojem Google Drivu ustvari ali posodobi nov dokument <strong>Fitnes Dnevnik (Auto-Sync)</strong>.</p>
+    <input type="text" id="gdocsUrlInp" value="${gdocsCfg.scriptUrl || ''}" placeholder="https://google.com">
+    <div class="row"><button type="button" id="saveGdocsBtn" class="btn-green">Shrani & Sinhroniziraj</button>${gdocsCfg.docUrl ? `<a href="${gdocsCfg.docUrl}" target="_blank"><button type="button">📄 Odpri Doc</button></a>` : ''}</div>
+    ${gdocsCfg.lastSync ? `<div style="font-size:12px;color:#34d399;">Zadnja sinhronizacija: ${gdocsCfg.lastSync}</div>` : ''}`;
+  gdCard.querySelector('#saveGdocsBtn').onclick = () => {
+    gdocsCfg.scriptUrl = document.getElementById('gdocsUrlInp').value.trim();
+    saveGdocsCfg();
+    syncToGoogleDocs(false);
+  };
+  root.appendChild(gdCard);
 }
 
 function switchTab(id) {
