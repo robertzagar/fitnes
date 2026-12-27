@@ -1,0 +1,256 @@
+let store = JSON.parse(localStorage.getItem('fitnes_store_v2') || 'null') || JSON.parse(JSON.stringify(window.DEFAULT_FITNES));
+let activeDay = 'PUSH';
+let prepIdx = 0;
+let currentSetup = JSON.parse(localStorage.getItem('fitnes_cur_setup') || 'null') || { gearKey: 'none', plates: {} };
+let sessionState = {};
+let timerInt = null, timerRemain = 0, audioCtx = null;
+
+function saveStore() {
+  localStorage.setItem('fitnes_store_v2', JSON.stringify(store));
+  localStorage.setItem('fitnes_cur_setup', JSON.stringify(currentSetup));
+}
+
+function beep(freqs = new Array(660, 880)) {
+  try {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    freqs.forEach((f, i) => {
+      const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+      o.frequency.value = f;
+      const t0 = audioCtx.currentTime + i * 0.12;
+      g.gain.setValueAtTime(0.12, t0);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.15);
+      o.connect(g); g.connect(audioCtx.destination);
+      o.start(t0); o.stop(t0 + 0.15);
+    });
+    navigator.vibrate?.(new Array(150, 80, 150));
+  } catch (e) {}
+}
+
+let activeRestTarget = null; // { exId, setIdx }
+
+function startTimer(sec, mode = 'rest', target = null) {
+  clearInterval(timerInt);
+  timerRemain = sec;
+  activeRestTarget = (mode === 'rest') ? target : null;
+  const pill = document.getElementById('timerPill');
+  if (sec <= 0) {
+    activeRestTarget = null;
+    pill.className = 'timer-pill idle';
+    pill.textContent = '⏱️ 00:00';
+    if (!document.getElementById('tab-session').hidden) renderSession();
+    return;
+  }
+  const draw = () => {
+    const m = String(Math.floor(timerRemain / 60)).padStart(2, '0');
+    const s = String(timerRemain % 60).padStart(2, '0');
+    const txt = `${m}:${s}`;
+    pill.textContent = (mode === 'cardio' ? '🚴 ' : '⏱️ ') + txt;
+    const inlineEl = document.getElementById('inlineRestClock');
+    if (inlineEl) inlineEl.textContent = txt;
+  };
+  pill.className = 'timer-pill run';
+  draw();
+  timerInt = setInterval(() => {
+    timerRemain--;
+    if (mode === 'cardio' && (timerRemain === 420 || timerRemain === 180)) beep(new Array(780, 980, 780));
+    if (timerRemain <= 0) {
+      clearInterval(timerInt);
+      activeRestTarget = null;
+      pill.className = 'timer-pill done';
+      pill.textContent = '✅ ČAS!';
+      beep(new Array(660, 880, 1046));
+      if (!document.getElementById('tab-session').hidden) renderSession();
+      return;
+    }
+    draw();
+  }, 1000);
+}
+
+function computeLoad(gearKey, count, targetKg, allowMicro) {
+  if (gearKey === 'bw') return { actual: 0, micro: 0, perSide: {}, formula: 'Bodyweight' };
+  const is50 = gearKey === '50mm';
+  const barW = is50 ? 4.0 : (gearKey === 'beton_db' ? 0.5 : 2.5);
+  const pool = JSON.parse(JSON.stringify(store.gear[is50 ? '50mm' : 'beton'].plates)).sort((a, b) => b.weight - a.weight);
+  const microAdd = (!is50 && allowMicro) ? 0.36 : 0;
+  let rem = Math.max(0, (targetKg - barW - microAdd) / 2);
+  const perSide = {};
+  for (const p of pool) {
+    const maxPairs = Math.floor(p.qty / (2 * count));
+    const take = Math.min(maxPairs, Math.floor((rem + 1e-6) / p.weight));
+    if (take > 0) { perSide[p.weight] = take; rem = Math.max(0, rem - take * p.weight); }
+  }
+  const actual = +(barW + microAdd + Object.entries(perSide).reduce((s, [w, q]) => s + parseFloat(w) * q * 2, 0)).toFixed(2);
+  const parts = Object.entries(perSide).sort((a, b) => b[0] - a[0]).map(([w, q]) => q > 1 ? `${q}×(${w})` : `${w}`);
+  const formula = (parts.length ? parts.join('+') + '+' : '') + `bar${microAdd ? '+0.36kg' : ''} = ${actual}kg`;
+  return { actual, micro: microAdd, perSide, formula };
+}
+
+function suggestNextStep(ex) {
+  if (ex.gearKey === 'bw') return 0;
+  const cur = computeLoad(ex.gearKey, ex.count, ex.weightKg, ex.microBag);
+  for (let probe = +(cur.actual + 0.25).toFixed(2); probe <= cur.actual + 5.0; probe = +(probe + 0.25).toFixed(2)) {
+    const cand = computeLoad(ex.gearKey, ex.count, probe, false);
+    if (cand.actual > cur.actual + 0.05) return cand.actual;
+  }
+  return +(cur.actual + 1.0).toFixed(2);
+}
+
+function renderPrep() {
+  const day = store.days[activeDay];
+  if (prepIdx >= day.exercises.length) prepIdx = 0;
+  const ex = day.exercises[prepIdx];
+  const maxedLast = ex.prevReps.every(r => r >= ex.maxReps);
+  const nextKg = suggestNextStep(ex);
+  const load = computeLoad(ex.gearKey, ex.count, ex.weightKg, ex.microBag);
+  const sameGear = currentSetup.gearKey === ex.gearKey;
+  const allWeights = new Set(Object.keys(sameGear ? currentSetup.plates : {}).concat(Object.keys(load.perSide)));
+  const diffLines = [];
+  if (ex.gearKey === 'bw') diffLines.push('<div class="keep-line">Brez uteži (lastna teža)</div>');
+  else if (!sameGear) {
+    diffLines.push(`<div class="add-line">+ Vzemi ${ex.gearKey === '50mm' ? '50mm palico (4 kg)' : ex.gearKey === 'beton_db' ? 'Beton ročki (0.5 kg)' : 'Beton dolgo palico (2.5 kg)'}</div>`);
+    Object.entries(load.perSide).forEach(([w, q]) => diffLines.push(`<div class="add-line">+ Dodaj ${q}× ${w} kg na vsako stran</div>`));
+    if (load.micro) diffLines.push('<div class="add-line">+ Dodaj 2× 180g vrečki vijakov (+0.36 kg)</div>');
+  } else {
+    allWeights.forEach(w => {
+      const oldQ = currentSetup.plates[w] || 0, newQ = load.perSide[w] || 0;
+      if (newQ > oldQ) diffLines.push(`<div class="add-line">+ Dodaj ${newQ - oldQ}× ${w} kg na vsako stran</div>`);
+      else if (newQ < oldQ) diffLines.push(`<div class="rem-line">- Odstrani ${oldQ - newQ}× ${w} kg z vsake strani</div>`);
+      else if (newQ > 0) diffLines.push(`<div class="keep-line">= Pusti ${newQ}× ${w} kg na vsaki strani</div>`);
+    });
+    if (load.micro && !currentSetup.micro) diffLines.push('<div class="add-line">+ Dodaj 2× 180g vrečki vijakov (+0.36 kg)</div>');
+    if (!load.micro && currentSetup.micro) diffLines.push('<div class="rem-line">- Odstrani vrečki vijakov (0.36 kg)</div>');
+    if (!diffLines.some(l => l.includes('add-line') || l.includes('rem-line'))) {
+      diffLines.unshift('<div class="add-line" style="font-size:14.5px;margin-bottom:4px;">✅ Že pripravljeno — ničesar ni treba spreminjati!</div>');
+    }
+  }
+
+  const box = document.getElementById('prepBox');
+  box.innerHTML = `
+    <div class="row" style="justify-content:space-between;"><span class="tag">Vaja ${prepIdx + 1} / ${day.exercises.length}</span><span class="tag">${ex.sets} × ${ex.minReps}–${ex.maxReps}</span></div>
+    <h2>${ex.name}</h2>
+    <div class="meta"><span>Zadnjič: <strong>${ex.prevReps.join(', ')}</strong></span><span>•</span><span>${load.formula}</span></div>
+    ${maxedLast && ex.gearKey !== 'bw' ? `<div class="diff-box" style="border-color:#10b981;"><div style="color:#34d399;font-weight:800;margin-bottom:6px;">⬆️ Zadnjič si dosegel vse ponovitve (${ex.prevReps.join('/')})!</div><button type="button" class="btn-green" id="bumpWeightBtn">Povišaj na ${nextKg} kg (min. korak${ex.microBag ? ', brez vrečk' : ''})</button></div>` : ''}
+    <div class="diff-box"><div style="font-weight:800;margin-bottom:4px;">Kaj spremeniti na palici:</div>${diffLines.join('')}</div>
+    <div class="row"><button type="button" id="prevPrepBtn">◀ Nazaj</button><button type="button" class="btn-blue" id="confirmPrepBtn" style="flex:1;">Pripravljeno ➔ Naslednja</button></div>
+    <button type="button" class="btn-green" id="goSessionBtn">▶ Začni trening zdaj</button>`;
+
+  const bump = document.getElementById('bumpWeightBtn');
+  if (bump) bump.onclick = () => {
+    ex.weightKg = nextKg; if (ex.microBag) ex.microBag = false;
+    const d = new Date();
+    ex.note = `Added ${String(d.getDate()).padStart(2,'0')}.${String(d.getMonth()+1).padStart(2,'0')}.${String(d.getFullYear()).slice(-2)} -> ${nextKg}kg`;
+    saveStore(); renderPrep();
+  };
+  document.getElementById('prevPrepBtn').onclick = () => { prepIdx = Math.max(0, prepIdx - 1); renderPrep(); };
+  document.getElementById('confirmPrepBtn').onclick = () => {
+    currentSetup = { gearKey: ex.gearKey, plates: { ...load.perSide }, micro: !!load.micro }; saveStore();
+    if (prepIdx < day.exercises.length - 1) { prepIdx++; renderPrep(); } else switchTab('session');
+  };
+  document.getElementById('goSessionBtn').onclick = () => {
+    currentSetup = { gearKey: ex.gearKey, plates: { ...load.perSide }, micro: !!load.micro }; saveStore(); switchTab('session');
+  };
+}
+
+function renderSession() {
+  const day = store.days[activeDay], box = document.getElementById('sessionBox');
+  box.innerHTML = '';
+  day.exercises.forEach((ex, exIdx) => {
+    if (!sessionState[ex.id]) sessionState[ex.id] = ex.prevReps.map(r => ({ reps: r, done: false }));
+    const load = computeLoad(ex.gearKey, ex.count, ex.weightKg, ex.microBag);
+    const card = document.createElement('div'); card.className = 'card';
+    const firstUndoneIdx = sessionState[ex.id].findIndex(s => !s.done);
+    card.innerHTML = `<h2>${ex.name}</h2><div class="meta"><span class="tag">${load.formula}</span><span class="tag">Pavza: ${ex.restSec ? (ex.restSec/60)+' min' : '0 min'}</span></div>` +
+      sessionState[ex.id].map((s, idx) => {
+        const isRestingHere = activeRestTarget && activeRestTarget.exId === ex.id && activeRestTarget.setIdx === idx && timerRemain > 0;
+        const isNextFocus = !s.done && idx === firstUndoneIdx;
+        if (isRestingHere) {
+          const m = String(Math.floor(timerRemain / 60)).padStart(2, '0');
+          const secStr = String(timerRemain % 60).padStart(2, '0');
+          return `<div class="set-ctrl active-next"><div class="inline-rest"><span>⏳ Pavza pred Serijo ${idx + 1}: <strong id="inlineRestClock">${m}:${secStr}</strong></span><button type="button" data-act="skip" data-i="${idx}" style="padding:4px 8px;font-size:12px;">Preskoči</button></div></div>`;
+        }
+        return `<div class="set-ctrl ${s.done ? 'done' : isNextFocus ? 'active-next' : ''}">
+          <span>${isNextFocus ? '👉 ' : ''}Serija ${idx + 1} <small style="color:#94a3b8;">(prej ${ex.prevReps[idx]})</small></span>
+          <div class="row">
+            <button type="button" data-act="dec" data-i="${idx}">-</button>
+            <strong style="min-width:26px;text-align:center;">${s.reps}</strong>
+            <button type="button" data-act="inc" data-i="${idx}">+</button>
+            <button type="button" class="${s.done ? 'btn-green' : 'btn-blue'}" data-act="ok" data-i="${idx}">${s.done ? '✓' : 'Končaj'}</button>
+          </div>
+        </div>`;
+      }).join('') +
+      `<input type="text" value="${ex.note}" data-note="1" placeholder="Opomba...">`;
+    card.querySelectorAll('button[data-act]').forEach(btn => {
+      btn.onclick = () => {
+        const i = parseInt(btn.dataset.i, 10), st = sessionState[ex.id][i];
+        if (btn.dataset.act === 'skip') { startTimer(0); return; }
+        if (btn.dataset.act === 'dec') st.reps = Math.max(1, st.reps - 1);
+        if (btn.dataset.act === 'inc') st.reps++;
+        if (btn.dataset.act === 'ok') {
+          st.done = true;
+          ex.prevReps[i] = st.reps;
+          saveStore();
+          if (ex.restSec > 0) {
+            const nextSet = sessionState[ex.id].findIndex((x, k) => k > i && !x.done);
+            const target = nextSet !== -1 ? { exId: ex.id, setIdx: nextSet } : (day.exercises[exIdx + 1] ? { exId: day.exercises[exIdx + 1].id, setIdx: 0 } : null);
+            startTimer(ex.restSec, 'rest', target);
+          }
+        }
+        renderSession();
+      };
+    });
+    card.querySelector('input[data-note]').onchange = (e) => { ex.note = e.target.value; saveStore(); };
+    box.appendChild(card);
+  });
+  const cCard = document.getElementById('cardioCard');
+  const cardioKey = activeDay + '_cardio';
+  const cState = sessionState[cardioKey] || 'idle';
+  if (cState === 'skipped') {
+    cCard.innerHTML = `<div class="row" style="justify-content:space-between;"><h2 style="color:#94a3b8;">🚴 ${day.cardio.name} (Preskočeno)</h2><button type="button" id="undoCardioBtn">Povrni</button></div>`;
+    document.getElementById('undoCardioBtn').onclick = () => { sessionState[cardioKey] = 'idle'; renderSession(); };
+  } else {
+    cCard.innerHTML = `<div class="row" style="justify-content:space-between;flex-wrap:wrap;"><h2>🚴 ${day.cardio.name} <small style="color:#94a3b8;">(opcijsko)</small></h2><div class="row"><button type="button" id="skipCardioBtn">Preskoči</button><button type="button" class="btn-green" id="startCardioBtn">Začni 10 min</button></div></div><div class="meta"><span>Alarm ob 3:00 in 7:00 minuti</span></div>`;
+    document.getElementById('skipCardioBtn').onclick = () => { sessionState[cardioKey] = 'skipped'; renderSession(); };
+    document.getElementById('startCardioBtn').onclick = () => { sessionState[cardioKey] = 'running'; startTimer(day.cardio.minutes * 60, 'cardio'); };
+  }
+}
+
+function solvePlates() {
+  const gearKey = document.getElementById('calcGear').value, count = parseInt(document.getElementById('calcCount').value, 10);
+  const target = parseFloat(document.getElementById('targetWeightInput').value) || 0, allowMicro = document.getElementById('useMicroBag').checked;
+  const res = computeLoad(gearKey, count, target, allowMicro);
+  const sideTxt = Object.entries(res.perSide).sort((a, b) => b[0] - a[0]).map(([w, q]) => `${q}× ${w} kg`).join(', ') || 'Samo palica';
+  document.getElementById('calcResult').innerHTML = `<div><strong>Dejanska teža (${count === 2 ? 'na ročko' : 'skupaj'}):</strong> ${res.actual} kg</div><div><strong>Na vsako stran palice:</strong> ${sideTxt}${res.micro ? ' + 2×180g vrečki' : ''}</div><div style="margin-top:6px;color:#38bdf8;font-family:monospace;">${res.formula}</div>`;
+}
+
+function renderGear() {
+  const root = document.getElementById('gearList'); root.innerHTML = '';
+  Object.entries(store.gear).forEach(([key, g]) => {
+    const card = document.createElement('div'); card.className = 'card';
+    card.innerHTML = `<h2>${g.label}</h2>` + g.bars.map(b => `<div class="gear-row"><span>${b.name} (${b.weight} kg)</span><span>${b.qty}×</span></div>`).join('') +
+      g.plates.map((p, idx) => `<div class="gear-row"><span>Plošča <strong>${p.weight} kg</strong></span><div class="row"><button type="button" data-g="${key}" data-i="${idx}" data-d="-1">-</button><strong>${p.qty}×</strong><button type="button" data-g="${key}" data-i="${idx}" data-d="1">+</button></div></div>`).join('') +
+      (g.microBags ? g.microBags.map(m => `<div class="gear-row"><span>${m.name} (+${m.weight} kg)</span><span>${m.qty}×</span></div>`).join('') : '');
+    card.querySelectorAll('button[data-g]').forEach(btn => {
+      btn.onclick = () => { const item = store.gear[btn.dataset.g].plates[parseInt(btn.dataset.i, 10)]; item.qty = Math.max(0, item.qty + parseInt(btn.dataset.d, 10)); saveStore(); renderGear(); solvePlates(); };
+    });
+    root.appendChild(card);
+  });
+}
+
+function switchTab(id) {
+  document.querySelectorAll('.tab').forEach(x => x.classList.toggle('active', x.dataset.tab === id));
+  ['prep', 'session', 'calc', 'gear'].forEach(t => document.getElementById('tab-' + t).hidden = (t !== id));
+  if (id === 'prep') renderPrep(); if (id === 'session') renderSession(); if (id === 'calc') solvePlates(); if (id === 'gear') renderGear();
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  document.querySelectorAll('.tab').forEach(t => t.onclick = () => switchTab(t.dataset.tab));
+  document.querySelectorAll('.day-btn').forEach(b => { b.onclick = () => { document.querySelectorAll('.day-btn').forEach(x => x.classList.remove('active')); b.classList.add('active'); activeDay = b.dataset.day; prepIdx = 0; renderPrep(); renderSession(); }; });
+  document.getElementById('timerPill').onclick = () => startTimer(0);
+  ['calcGear', 'calcCount', 'targetWeightInput', 'useMicroBag'].forEach(id => document.getElementById(id).onchange = solvePlates);
+  document.getElementById('targetWeightInput').oninput = solvePlates;
+  const step = (d) => { const el = document.getElementById('targetWeightInput'); el.value = Math.max(0.5, +((parseFloat(el.value) || 0) + d).toFixed(2)); solvePlates(); };
+  document.getElementById('calcStepDownBig').onclick = () => step(-0.5); document.getElementById('calcStepDown').onclick = () => step(-0.25);
+  document.getElementById('calcStepUp').onclick = () => step(0.25); document.getElementById('calcStepUpBig').onclick = () => step(0.5);
+  renderPrep();
+});
