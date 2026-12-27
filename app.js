@@ -1,4 +1,9 @@
-let store = JSON.parse(localStorage.getItem('fitnes_store_v2') || 'null') || JSON.parse(JSON.stringify(window.DEFAULT_FITNES));
+let store = null;
+try {
+  const raw = JSON.parse(localStorage.getItem('fitnes_store_v2') || 'null');
+  if (raw && raw.gear && raw.days && raw.days.PUSH) store = raw;
+} catch (e) {}
+if (!store) store = JSON.parse(JSON.stringify(window.DEFAULT_FITNES));
 let activeDay = 'PUSH';
 let prepIdx = 0;
 let currentSetup = JSON.parse(localStorage.getItem('fitnes_cur_setup') || 'null') || { gearKey: 'none', plates: {} };
@@ -70,13 +75,14 @@ function startTimer(sec, mode = 'rest', target = null) {
 }
 
 function findBarAndGroup(gearKey) {
-  for (const [gKey, g] of Object.entries(store.gear)) {
-    if (gKey === gearKey) return { group: g, bar: g.bars[0] || { weight: 0 } };
+  const entries = Object.entries(store.gear || {});
+  for (const [gKey, g] of entries) {
+    if (gKey === gearKey) return { group: g, bar: (g.bars && g.bars[0]) || { weight: 0 } };
     const foundBar = (g.bars || []).find(b => b.id === gearKey);
     if (foundBar) return { group: g, bar: foundBar };
   }
-  const firstGroup = Object.values(store.gear)[0];
-  return { group: firstGroup, bar: firstGroup?.bars?.[0] || { weight: 0 } };
+  const firstGroup = entries.length ? entries[0][1] : { plates: [], bars: [] };
+  return { group: firstGroup, bar: (firstGroup.bars && firstGroup.bars[0]) || { weight: 0 } };
 }
 
 function computeLoad(gearKey, count, targetKg, allowMicro) {
