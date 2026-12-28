@@ -1,4 +1,32 @@
 
+let customBaselines = JSON.parse(localStorage.getItem('fitnes_baselines_v1') || 'null');
+let baseSessionOffset = parseInt(localStorage.getItem('fitnes_base_sessions') || '0', 10);
+
+function seedMay2026Milestones() {
+  customBaselines = [
+    { exId: 'u1', label: 'Chest-Supported Barbell Rows', startKg: 37.0, fallbackCur: 74.5 },
+    { exId: 'l1', label: 'Romanian Deadlift (RDL)', startKg: 40.0, fallbackCur: 74.5 },
+    { exId: 'u2', label: 'Single-Arm DB Rows', startKg: 13.5, fallbackCur: 31.3 },
+    { exId: 'p2', label: 'Standing Barbell OHP', startKg: 27.5, fallbackCur: 37.5 },
+    { exId: 'p1', label: 'Incline DB Bench Press', startKg: 13.5, fallbackCur: 21.5 },
+    { exId: 'u3', label: 'DB Curls / Hammer Curls', startKg: 10.5, fallbackCur: 13.36 },
+    { exId: 'p3', label: 'DB Lateral Raises', startKg: 5.5, fallbackCur: 8.0 }
+  ];
+  baseSessionOffset = 150;
+  localStorage.setItem('fitnes_baselines_v1', JSON.stringify(customBaselines));
+  localStorage.setItem('fitnes_base_sessions', '150');
+  renderHome();
+}
+
+function getLiveWeightForEx(exId, fallbackCur) {
+  for (const d of Object.values(store.days || {})) {
+    const found = (d.exercises || []).find(e => e.id === exId);
+    if (found && found.weightKg > 0) return found.weightKg;
+  }
+  return fallbackCur;
+}
+
+
 let workoutLog = JSON.parse(localStorage.getItem('fitnes_log_v1') || '[]');
 function saveLog() { localStorage.setItem('fitnes_log_v1', JSON.stringify(workoutLog)); }
 
@@ -70,7 +98,7 @@ function renderHome() {
   const suggested = (isMonday && c.PAUSE < 2) ? 'PAUSE'
     : (['PUSH', 'PULL', 'LEGS'].find(k => c[k] < targets[k]) || 'PUSH');
 
-  const totalWorkouts = workoutLog.filter(x => x.type !== 'PAUSE').length;
+  const totalWorkouts = baseSessionOffset + workoutLog.filter(x => x.type !== 'PAUSE').length;
   const recent = workoutLog.slice(0, 6);
 
   root.innerHTML = `
@@ -97,8 +125,34 @@ function renderHome() {
 
     <div class="card">
       <div class="row" style="justify-content:space-between;">
-        <h2>Statistika & Zadnji dnevi</h2>
-        <span class="tag">Skupaj treningov: ${totalWorkouts}</span>
+        <h2>📈 Napredek moči (Maj 2026 → Danes)</h2>
+        <span class="tag">~${totalWorkouts} treningov</span>
+      </div>
+      ${customBaselines ? customBaselines.map(b => {
+        const cur = getLiveWeightForEx(b.exId, b.fallbackCur);
+        const diff = +(cur - b.startKg).toFixed(2);
+        const pct = Math.round((diff / Math.max(1, b.startKg)) * 100);
+        const barW = Math.min(100, Math.max(15, Math.round((pct / 135) * 100)));
+        return `<div style="padding:6px 0;border-bottom:1px solid #21262d;">
+          <div class="row" style="justify-content:space-between;font-size:13px;">
+            <strong>${b.label}</strong>
+            <span style="color:#34d399;font-weight:800;">+${diff} kg (+${pct}%)</span>
+          </div>
+          <div class="row" style="justify-content:space-between;font-size:12px;color:#94a3b8;margin:2px 0 4px;">
+            <span>Začetek: ${b.startKg} kg</span>
+            <span>Zdaj: <strong style="color:#f8fafc;">${cur} kg</strong></span>
+          </div>
+          <div style="height:6px;background:#0d1117;border-radius:999px;overflow:hidden;">
+            <div style="height:100%;width:${barW}%;background:linear-gradient(90deg,#0284c7,#10b981);"></div>
+          </div>
+        </div>`;
+      }).join('') : `<p style="font-size:12.5px;color:#94a3b8;">Primerjaj svojo začetno in trenutno moč z vizualnimi stolpci napredka.</p><button type="button" id="seedMilestonesBtn" class="btn-blue">📥 Naloži zgodovino napredka (Maj–Dec 2026)</button>`}
+    </div>
+
+    <div class="card">
+      <div class="row" style="justify-content:space-between;">
+        <h2>Zadnji dnevi</h2>
+        <span class="tag">Skupaj: ${totalWorkouts}</span>
       </div>
       ${recent.length ? recent.map(r => `<div class="hist-row"><span>${r.type === 'PAUSE' ? '😴 Prost dan (Pavza)' : '🏋️ ' + r.type}</span><span style="color:#94a3b8;">${r.date}</span></div>`).join('') : '<div style="font-size:13px;color:#94a3b8;">Še ni zabeleženih dni. Začni prvi trening zgoraj!</div>'}
     </div>`;
@@ -107,6 +161,8 @@ function renderHome() {
     btn.onclick = () => startSmartWorkout(btn.dataset.start);
   });
   document.getElementById('logPauseBtn').onclick = () => finishWorkout('PAUSE');
+  const seedBtn = document.getElementById('seedMilestonesBtn');
+  if (seedBtn) seedBtn.onclick = seedMay2026Milestones;
 }
 
 let activeRestTarget = null;
