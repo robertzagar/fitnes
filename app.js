@@ -4,19 +4,22 @@ let baseSessionOffset = parseInt(localStorage.getItem('fitnes_base_sessions') ||
 
 function seedMay2026Milestones() {
   customBaselines = [
-    { exId: 'u1', label: 'Chest-Supported Barbell Rows', startKg: 37.0, fallbackCur: 74.5 },
-    { exId: 'l1', label: 'Romanian Deadlift (RDL)', startKg: 40.0, fallbackCur: 74.5 },
-    { exId: 'u2', label: 'Single-Arm DB Rows', startKg: 13.5, fallbackCur: 31.3 },
-    { exId: 'p2', label: 'Standing Barbell OHP', startKg: 27.5, fallbackCur: 37.5 },
-    { exId: 'p1', label: 'Incline DB Bench Press', startKg: 13.5, fallbackCur: 21.5 },
-    { exId: 'u3', label: 'DB Curls / Hammer Curls', startKg: 10.5, fallbackCur: 13.36 },
-    { exId: 'p3', label: 'DB Lateral Raises', startKg: 5.5, fallbackCur: 8.0 }
+    { exId: 'u1', label: 'Chest-Supported Barbell Rows', startKg: 37.0, fallbackCur: 74.5, goalMin: 80.0, goalMax: 90.0 },
+    { exId: 'l1', label: 'Romanian Deadlift (RDL)', startKg: 40.0, fallbackCur: 74.5, goalMin: 80.0, goalMax: 90.0 },
+    { exId: 'u2', label: 'Single-Arm DB Rows', startKg: 13.5, fallbackCur: 31.3, goalMin: 28.0, goalMax: 32.0 },
+    { exId: 'p2', label: 'Standing Barbell OHP', startKg: 27.5, fallbackCur: 37.5, goalMin: 45.0, goalMax: 50.0 },
+    { exId: 'p1', label: 'Incline DB Bench Press', startKg: 13.5, fallbackCur: 21.5, goalMin: 25.0, goalMax: 28.0 },
+    { exId: 'u3', label: 'DB Curls / Hammer Curls', startKg: 10.5, fallbackCur: 13.36, goalMin: 16.0, goalMax: 18.0 },
+    { exId: 'p3', label: 'DB Lateral Raises', startKg: 5.5, fallbackCur: 8.0, goalMin: 10.0, goalMax: 12.0 },
+    { exId: 'p4', label: 'Skull Crushers', startKg: 5.5, fallbackCur: 8.0, goalMin: 10.0, goalMax: 12.0 }
   ];
   baseSessionOffset = 150;
   localStorage.setItem('fitnes_baselines_v1', JSON.stringify(customBaselines));
   localStorage.setItem('fitnes_base_sessions', '150');
   renderHome();
 }
+
+let editingGoals = false;
 
 function getLiveWeightForEx(exId, fallbackCur) {
   for (const d of Object.values(store.days || {})) {
@@ -124,29 +127,47 @@ function renderHome() {
     </div>
 
     <div class="card">
-      <div class="row" style="justify-content:space-between;">
-        <h2>📈 Napredek moči (Maj 2026 → Danes)</h2>
-        <span class="tag">~${totalWorkouts} treningov</span>
+      <div class="row" style="justify-content:space-between;flex-wrap:wrap;">
+        <h2>🎯 Cilji (Maj 2027) & Napredek</h2>
+        <div class="row">
+          <span class="tag">~${totalWorkouts} treningov</span>
+          ${customBaselines ? `<button type="button" id="toggleEditGoalsBtn" style="padding:3px 8px;font-size:11px;">${editingGoals ? 'Končaj' : 'Uredi cilje'}</button>` : ''}
+        </div>
       </div>
-      ${customBaselines ? customBaselines.map(b => {
+      ${customBaselines ? customBaselines.map((b, idx) => {
         const cur = getLiveWeightForEx(b.exId, b.fallbackCur);
+        const gMin = b.goalMin || +(b.startKg * 1.5).toFixed(1);
+        const gMax = b.goalMax || gMin;
         const diff = +(cur - b.startKg).toFixed(2);
         const pct = Math.round((diff / Math.max(1, b.startKg)) * 100);
-        const barW = Math.min(100, Math.max(15, Math.round((pct / 135) * 100)));
-        return `<div style="padding:6px 0;border-bottom:1px solid #21262d;">
+        const reached = cur >= gMin;
+        const rem = +(gMin - cur).toFixed(2);
+        const span = Math.max(1, gMin - b.startKg);
+        const progPct = Math.min(100, Math.max(8, Math.round(((cur - b.startKg) / span) * 100)));
+        if (editingGoals) {
+          return `<div style="padding:6px 0;border-bottom:1px solid #21262d;font-size:12.5px;">
+            <div style="font-weight:700;margin-bottom:4px;">${b.label} (zdaj ${cur} kg)</div>
+            <div class="row">
+              <span>Začetek:</span><input type="number" step="0.5" value="${b.startKg}" data-gidx="${idx}" data-gf="startKg">
+              <span>Cilj min:</span><input type="number" step="0.5" value="${gMin}" data-gidx="${idx}" data-gf="goalMin">
+              <span>max:</span><input type="number" step="0.5" value="${gMax}" data-gidx="${idx}" data-gf="goalMax">
+            </div>
+          </div>`;
+        }
+        return `<div style="padding:7px 0;border-bottom:1px solid #21262d;">
           <div class="row" style="justify-content:space-between;font-size:13px;">
             <strong>${b.label}</strong>
             <span style="color:#34d399;font-weight:800;">+${diff} kg (+${pct}%)</span>
           </div>
           <div class="row" style="justify-content:space-between;font-size:12px;color:#94a3b8;margin:2px 0 4px;">
-            <span>Začetek: ${b.startKg} kg</span>
-            <span>Zdaj: <strong style="color:#f8fafc;">${cur} kg</strong></span>
+            <span>${b.startKg} kg ➔ <strong style="color:#f8fafc;">${cur} kg</strong></span>
+            <span>${reached ? `<strong style="color:#34d399;">✅ V cilju (${gMin}–${gMax} kg)!</strong>` : `Cilj: ${gMin}–${gMax} kg (še ${rem} kg)`}</span>
           </div>
           <div style="height:6px;background:#0d1117;border-radius:999px;overflow:hidden;">
-            <div style="height:100%;width:${barW}%;background:linear-gradient(90deg,#0284c7,#10b981);"></div>
+            <div style="height:100%;width:${progPct}%;background:${reached ? '#10b981' : 'linear-gradient(90deg,#0284c7,#38bdf8)'};"></div>
           </div>
         </div>`;
-      }).join('') : `<p style="font-size:12.5px;color:#94a3b8;">Primerjaj svojo začetno in trenutno moč z vizualnimi stolpci napredka.</p><button type="button" id="seedMilestonesBtn" class="btn-blue">📥 Naloži zgodovino napredka (Maj–Dec 2026)</button>`}
+      }).join('') : `<p style="font-size:12.5px;color:#94a3b8;">Primerjaj svojo začetno, trenutno in ciljno moč (Maj 2027) z vizualnimi stolpci napredka.</p><button type="button" id="seedMilestonesBtn" class="btn-blue">📥 Naloži zgodovino in cilje (Maj 2026 → Maj 2027)</button>`}
     </div>
 
     <div class="card">
@@ -163,6 +184,15 @@ function renderHome() {
   document.getElementById('logPauseBtn').onclick = () => finishWorkout('PAUSE');
   const seedBtn = document.getElementById('seedMilestonesBtn');
   if (seedBtn) seedBtn.onclick = seedMay2026Milestones;
+  const editGBtn = document.getElementById('toggleEditGoalsBtn');
+  if (editGBtn) editGBtn.onclick = () => { editingGoals = !editingGoals; renderHome(); };
+  root.querySelectorAll('input[data-gidx]').forEach(inp => {
+    inp.onchange = () => {
+      const idx = parseInt(inp.dataset.gidx, 10);
+      customBaselines[idx][inp.dataset.gf] = parseFloat(inp.value) || 0;
+      localStorage.setItem('fitnes_baselines_v1', JSON.stringify(customBaselines));
+    };
+  });
 }
 
 let activeRestTarget = null;
