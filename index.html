@@ -6,7 +6,7 @@
   <title>Fitnes — Prep, Trening & Kalkulator</title>
   <link rel="manifest" href="./manifest.json">
   <link rel="apple-touch-icon" href="./icon-192.png">
-  <link rel="stylesheet" href="./style.css?v=9">
+  <link rel="stylesheet" href="./style.css?v=10">
 </head>
 <body>
   <header>
@@ -32,6 +32,11 @@
   </main>
 
   <main id="tab-session" hidden>
+    <div class="day-bar">
+      <button type="button" class="day-btn active" data-day="PUSH">PUSH</button>
+      <button type="button" class="day-btn" data-day="PULL">PULL</button>
+      <button type="button" class="day-btn" data-day="LEGS">LEGS + CORE</button>
+    </div>
     <div id="sessionBox" class="stack"></div>
     <div id="cardioCard" class="card"></div>
   </main>
@@ -66,9 +71,9 @@
     <div id="gearList" class="stack"></div>
   </main>
 
-  <footer><span id="appVer" title="Tapni za osvežitev">v9 🔄</span></footer>
-  <script src="./data.js?v=9"></script>
-  <script src="./app.js?v=9"></script>
+  <footer><span id="appVer" title="Tapni za osvežitev">v10 🔄</span></footer>
+  <script src="./data.js?v=10"></script>
+  <script src="./app.js?v=10"></script>
   <script>
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.register('./sw.js').then(r => r.update());

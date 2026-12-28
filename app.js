@@ -235,9 +235,9 @@ function renderPrep() {
 }
 
 function renderSession() {
-  const day = store.days[activeDay], box = document.getElementById('sessionBox');
+  const day = (store.days && store.days[activeDay]) || window.DEFAULT_FITNES.days[activeDay] || { exercises: [], cardio: { name: '10 min bike', minutes: 10 } }; const box = document.getElementById('sessionBox');
   box.innerHTML = '';
-  day.exercises.forEach((ex, exIdx) => {
+  (day.exercises || []).forEach((ex, exIdx) => {
     if (!sessionState[ex.id]) sessionState[ex.id] = getPrevReps(ex).map(r => ({ reps: r, done: false }));
     const load = computeLoad(ex.gearKey, ex.count, ex.weightKg, ex.microBag);
     const card = document.createElement('div'); card.className = 'card';
@@ -303,9 +303,9 @@ function renderSession() {
     cCard.innerHTML = `<div class="row" style="justify-content:space-between;"><h2 style="color:#94a3b8;">🚴 ${day.cardio.name} (Preskočeno)</h2><button type="button" id="undoCardioBtn">Povrni</button></div>`;
     document.getElementById('undoCardioBtn').onclick = () => { sessionState[cardioKey] = 'idle'; renderSession(); };
   } else {
-    cCard.innerHTML = `<div class="row" style="justify-content:space-between;flex-wrap:wrap;"><h2>🚴 ${day.cardio.name} <small style="color:#94a3b8;">(opcijsko)</small></h2><div class="row"><button type="button" id="skipCardioBtn">Preskoči</button><button type="button" class="btn-green" id="startCardioBtn">Začni 10 min</button></div></div><div class="meta"><span>Alarm ob 3:00 in 7:00 minuti</span></div>`;
+    cCard.innerHTML = `<div class="row" style="justify-content:space-between;flex-wrap:wrap;"><h2>🚴 ${(day.cardio && day.cardio.name) || '10 min bike'} <small style="color:#94a3b8;">(opcijsko)</small></h2><div class="row"><button type="button" id="skipCardioBtn">Preskoči</button><button type="button" class="btn-green" id="startCardioBtn">Začni 10 min</button></div></div><div class="meta"><span>Alarm ob 3:00 in 7:00 minuti</span></div>`;
     document.getElementById('skipCardioBtn').onclick = () => { sessionState[cardioKey] = 'skipped'; renderSession(); };
-    document.getElementById('startCardioBtn').onclick = () => { sessionState[cardioKey] = 'running'; startTimer(day.cardio.minutes * 60, 'cardio'); };
+    document.getElementById('startCardioBtn').onclick = () => { sessionState[cardioKey] = 'running'; startTimer(((day.cardio && day.cardio.minutes) || 10) * 60, 'cardio'); };
   }
   const syncWrap = document.createElement('div');
   syncWrap.className = 'row';
