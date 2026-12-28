@@ -1,3 +1,12 @@
+function getTrainingDurationText() {
+  const start = new Date(2026, 4, 1); // 1. maj 2026
+  const now = new Date();
+  const diffDays = Math.max(1, Math.floor((now - start) / 86400000));
+  const weeks = Math.floor(diffDays / 7);
+  const months = (now.getFullYear() - start.getFullYear()) * 12 + (now.getMonth() - start.getMonth()) + (now.getDate() >= 15 ? 1 : 0);
+  return `Začetek: Maj 2026 • ${months} mes. (${weeks} tednov)`;
+}
+
 
 let customBaselines = JSON.parse(localStorage.getItem('fitnes_baselines_v1') || 'null');
 let baseSessionOffset = parseInt(localStorage.getItem('fitnes_base_sessions') || '0', 10);
@@ -102,7 +111,7 @@ function renderHome() {
     : (['PUSH', 'PULL', 'LEGS'].find(k => c[k] < targets[k]) || 'PUSH');
 
   const totalWorkouts = baseSessionOffset + workoutLog.filter(x => x.type !== 'PAUSE').length;
-  const recent = workoutLog.slice(0, 6);
+  const recent = workoutLog.slice(0, 14);
 
   root.innerHTML = `
     <div class="card">
@@ -128,7 +137,10 @@ function renderHome() {
 
     <div class="card">
       <div class="row" style="justify-content:space-between;flex-wrap:wrap;">
-        <h2>🎯 Cilji (Maj 2027) & Napredek</h2>
+        <div>
+          <h2>🎯 Cilji (Maj 2027) & Napredek</h2>
+          <div style="font-size:12px;color:#38bdf8;font-weight:700;margin-top:2px;">${getTrainingDurationText()}</div>
+        </div>
         <div class="row">
           <span class="tag">~${totalWorkouts} treningov</span>
           ${customBaselines ? `<button type="button" id="toggleEditGoalsBtn" style="padding:3px 8px;font-size:11px;">${editingGoals ? 'Končaj' : 'Uredi cilje'}</button>` : ''}
@@ -172,7 +184,7 @@ function renderHome() {
 
     <div class="card">
       <div class="row" style="justify-content:space-between;">
-        <h2>Zadnji dnevi</h2>
+        <h2>Zadnji dnevi (zadnjih 14)</h2>
         <span class="tag">Skupaj: ${totalWorkouts}</span>
       </div>
       ${recent.length ? recent.map(r => `<div class="hist-row"><span>${r.type === 'PAUSE' ? '😴 Prost dan (Pavza)' : '🏋️ ' + r.type}</span><span style="color:#94a3b8;">${r.date}</span></div>`).join('') : '<div style="font-size:13px;color:#94a3b8;">Še ni zabeleženih dni. Začni prvi trening zgoraj!</div>'}
@@ -482,6 +494,7 @@ function renderSession() {
             ex.justBumped = false;
           }
           saveStore();
+          if (gdocsCfg.scriptUrl) syncToGoogleDocs(true);
           if (ex.restSec > 0) {
             const nextSet = sessionState[ex.id].findIndex((x, k) => k > i && !x.done);
             const target = nextSet !== -1 ? { exId: ex.id, setIdx: nextSet } : (day.exercises[exIdx + 1] ? { exId: day.exercises[exIdx + 1].id, setIdx: 0 } : null);
