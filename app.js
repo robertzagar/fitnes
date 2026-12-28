@@ -494,7 +494,6 @@ function renderSession() {
             ex.justBumped = false;
           }
           saveStore();
-          if (gdocsCfg.scriptUrl) syncToGoogleDocs(true);
           if (ex.restSec > 0) {
             const nextSet = sessionState[ex.id].findIndex((x, k) => k > i && !x.done);
             const target = nextSet !== -1 ? { exId: ex.id, setIdx: nextSet } : (day.exercises[exIdx + 1] ? { exId: day.exercises[exIdx + 1].id, setIdx: 0 } : null);
