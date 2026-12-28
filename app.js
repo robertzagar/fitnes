@@ -1,3 +1,11 @@
+function getPrevReps(ex) {
+  if (Array.isArray(ex.prevReps) && ex.prevReps.length > 0) return ex.prevReps;
+  const n = Math.max(1, parseInt(ex.sets, 10) || 3);
+  const base = parseInt(ex.minReps, 10) || 8;
+  ex.prevReps = Array.from({ length: n }, () => base);
+  return ex.prevReps;
+}
+
 
 let gdocsCfg = JSON.parse(localStorage.getItem('fitnes_gdocs_cfg') || 'null') || { scriptUrl: '', docId: '', docUrl: '', lastSync: '' };
 function saveGdocsCfg() { localStorage.setItem('fitnes_gdocs_cfg', JSON.stringify(gdocsCfg)); }
@@ -164,7 +172,7 @@ function renderPrep() {
   const day = store.days[activeDay];
   if (prepIdx >= day.exercises.length) prepIdx = 0;
   const ex = day.exercises[prepIdx];
-  const maxedLast = ex.prevReps.every(r => r >= ex.maxReps);
+  const maxedLast = getPrevReps(ex).every(r => r >= ex.maxReps);
   const nextKg = suggestNextStep(ex);
   const load = computeLoad(ex.gearKey, ex.count, ex.weightKg, ex.microBag);
   const sameGear = currentSetup.gearKey === ex.gearKey;
@@ -193,8 +201,8 @@ function renderPrep() {
   box.innerHTML = `
     <div class="row" style="justify-content:space-between;"><span class="tag">Vaja ${prepIdx + 1} / ${day.exercises.length}</span><span class="tag">${ex.sets} × ${ex.minReps}–${ex.maxReps}</span></div>
     <h2>${ex.name}</h2>
-    <div class="meta"><span>Zadnjič: <strong>${ex.prevReps.join(', ')}</strong></span><span>•</span><span>${load.formula}</span></div>
-    ${maxedLast && ex.gearKey !== 'bw' ? `<div class="diff-box" style="border-color:#10b981;"><div style="color:#34d399;font-weight:800;margin-bottom:6px;">⬆️ Zadnjič si dosegel vse ponovitve (${ex.prevReps.join('/')})!</div><button type="button" class="btn-green" id="bumpWeightBtn">Povišaj na ${nextKg} kg (min. korak${ex.microBag ? ', brez vrečk' : ''})</button></div>` : ''}
+    <div class="meta"><span>Zadnjič: <strong>${getPrevReps(ex).join(', ')}</strong></span><span>•</span><span>${load.formula}</span></div>
+    ${maxedLast && ex.gearKey !== 'bw' ? `<div class="diff-box" style="border-color:#10b981;"><div style="color:#34d399;font-weight:800;margin-bottom:6px;">⬆️ Zadnjič si dosegel vse ponovitve (${getPrevReps(ex).join('/')})!</div><button type="button" class="btn-green" id="bumpWeightBtn">Povišaj na ${nextKg} kg (min. korak${ex.microBag ? ', brez vrečk' : ''})</button></div>` : ''}
     <div class="diff-box"><div style="font-weight:800;margin-bottom:4px;">Kaj spremeniti na palici:</div>${diffLines.join('')}</div>
     <div class="row"><button type="button" id="prevPrepBtn">◀ Nazaj</button><button type="button" class="btn-blue" id="confirmPrepBtn" style="flex:1;">Pripravljeno ➔ Naslednja</button></div>
     <button type="button" class="btn-green" id="goSessionBtn">▶ Začni trening zdaj</button>`;
@@ -220,7 +228,7 @@ function renderSession() {
   const day = store.days[activeDay], box = document.getElementById('sessionBox');
   box.innerHTML = '';
   day.exercises.forEach((ex, exIdx) => {
-    if (!sessionState[ex.id]) sessionState[ex.id] = ex.prevReps.map(r => ({ reps: r, done: false }));
+    if (!sessionState[ex.id]) sessionState[ex.id] = getPrevReps(ex).map(r => ({ reps: r, done: false }));
     const load = computeLoad(ex.gearKey, ex.count, ex.weightKg, ex.microBag);
     const card = document.createElement('div'); card.className = 'card';
     const firstUndoneIdx = sessionState[ex.id].findIndex(s => !s.done);
@@ -234,7 +242,7 @@ function renderSession() {
           return `<div class="set-ctrl active-next"><div class="inline-rest"><span>⏳ Pavza pred Serijo ${idx + 1}: <strong id="inlineRestClock">${m}:${secStr}</strong></span><button type="button" data-act="skip" data-i="${idx}" style="padding:4px 8px;font-size:12px;">Preskoči</button></div></div>`;
         }
         return `<div class="set-ctrl ${s.done ? 'done' : isNextFocus ? 'active-next' : ''}">
-          <span>${isNextFocus ? '👉 ' : ''}Serija ${idx + 1} <small style="color:#94a3b8;">(prej ${ex.prevReps[idx]})</small></span>
+          <span>${isNextFocus ? '👉 ' : ''}Serija ${idx + 1} <small style="color:#94a3b8;">(prej ${getPrevReps(ex)[idx]})</small></span>
           <div class="row">
             <button type="button" data-act="dec" data-i="${idx}">-</button>
             <strong style="min-width:26px;text-align:center;">${s.reps}</strong>
@@ -252,12 +260,12 @@ function renderSession() {
         if (btn.dataset.act === 'inc') st.reps++;
         if (btn.dataset.act === 'ok') {
           st.done = true;
-          ex.prevReps[i] = st.reps;
+          getPrevReps(ex)[i] = st.reps;
           if (i === 0 && ex.justBumped) {
             for (let k = 1; k < sessionState[ex.id].length; k++) {
               if (!sessionState[ex.id][k].done) {
                 sessionState[ex.id][k].reps = st.reps;
-                ex.prevReps[k] = st.reps;
+                getPrevReps(ex)[k] = st.reps;
               }
             }
             ex.justBumped = false;
