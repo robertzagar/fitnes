@@ -1,3 +1,114 @@
+
+let workoutLog = JSON.parse(localStorage.getItem('fitnes_log_v1') || '[]');
+function saveLog() { localStorage.setItem('fitnes_log_v1', JSON.stringify(workoutLog)); }
+
+function getWeekStart(d = new Date()) {
+  const dt = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  const day = dt.getDay(); // 0=Sun, 1=Mon
+  const diff = (day === 0 ? -6 : 1 - day);
+  dt.setDate(dt.getDate() + diff);
+  return dt.getTime();
+}
+
+function getThisWeekCounts() {
+  const ws = getWeekStart();
+  const counts = { PUSH: 0, PULL: 0, LEGS: 0, PAUSE: 0 };
+  workoutLog.forEach(entry => {
+    if (entry.ts >= ws && counts[entry.type] !== undefined) counts[entry.type]++;
+  });
+  return counts;
+}
+
+function isFirstExercisePrepped(dayKey) {
+  const day = (store.days && store.days[dayKey]) || window.DEFAULT_FITNES.days[dayKey];
+  const ex = day && day.exercises && day.exercises[0];
+  if (!ex || ex.gearKey === 'bw') return true;
+  if (currentSetup.gearKey !== ex.gearKey) return false;
+  const load = computeLoad(ex.gearKey, ex.count, ex.weightKg, ex.microBag);
+  if (!!load.micro !== !!currentSetup.micro) return false;
+  const keys = new Set(Object.keys(currentSetup.plates || {}).concat(Object.keys(load.perSide || {})));
+  for (const k of keys) {
+    if ((currentSetup.plates[k] || 0) !== (load.perSide[k] || 0)) return false;
+  }
+  return true;
+}
+
+function startSmartWorkout(dayKey) {
+  activeDay = dayKey;
+  prepIdx = 0;
+  document.querySelectorAll('.day-btn').forEach(x => x.classList.toggle('active', x.dataset.day === dayKey));
+  const banner = document.getElementById('sessionBanner');
+  if (isFirstExercisePrepped(dayKey)) {
+    if (banner) { banner.textContent = '✅ Oprema za prvo vajo je že pripravljena!'; banner.hidden = false; }
+    switchTab('session');
+  } else {
+    if (banner) banner.hidden = true;
+    switchTab('prep');
+  }
+}
+
+function finishWorkout(type) {
+  const d = new Date();
+  const dateStr = `${String(d.getDate()).padStart(2,'0')}.${String(d.getMonth()+1).padStart(2,'0')}.${d.getFullYear()}`;
+  workoutLog.unshift({ ts: Date.now(), date: dateStr, type });
+  if (workoutLog.length > 120) workoutLog.length = 120;
+  saveLog();
+  if (type !== 'PAUSE') {
+    sessionState = {};
+    startTimer(0);
+    if (gdocsCfg.scriptUrl) syncToGoogleDocs(true);
+  }
+  switchTab('home');
+}
+
+function renderHome() {
+  const root = document.getElementById('homeStatsBox');
+  if (!root) return;
+  const c = getThisWeekCounts();
+  const isMonday = new Date().getDay() === 1;
+  const targets = { PUSH: 2, PULL: 2, LEGS: 1, PAUSE: 2 };
+  const suggested = (isMonday && c.PAUSE < 2) ? 'PAUSE'
+    : (['PUSH', 'PULL', 'LEGS'].find(k => c[k] < targets[k]) || 'PUSH');
+
+  const totalWorkouts = workoutLog.filter(x => x.type !== 'PAUSE').length;
+  const recent = workoutLog.slice(0, 6);
+
+  root.innerHTML = `
+    <div class="card">
+      <div class="row" style="justify-content:space-between;">
+        <h2>Tedenski cikel (2× Push, 2× Pull, 1× Legs, 2× Pavza)</h2>
+      </div>
+      <div class="split-grid">
+        <div class="split-pill ${c.PUSH >= 2 ? 'full' : ''}"><strong>PUSH</strong><div>${c.PUSH} / 2</div></div>
+        <div class="split-pill ${c.PULL >= 2 ? 'full' : ''}"><strong>PULL</strong><div>${c.PULL} / 2</div></div>
+        <div class="split-pill ${c.LEGS >= 1 ? 'full' : ''}"><strong>LEGS</strong><div>${c.LEGS} / 1</div></div>
+        <div class="split-pill ${c.PAUSE >= 2 ? 'full' : ''}"><strong>PAVZA</strong><div>${c.PAUSE} / 2</div></div>
+      </div>
+      <div style="font-size:13px;color:#94a3b8;margin-top:2px;">
+        Priporočilo za danes: <strong style="color:#38bdf8;">${suggested === 'PAUSE' ? '😴 Prost dan (Pavza)' : suggested}</strong>
+      </div>
+      <div class="row" style="flex-wrap:wrap;margin-top:4px;">
+        <button type="button" class="btn-green" data-start="PUSH" style="flex:1;">▶ PUSH</button>
+        <button type="button" class="btn-green" data-start="PULL" style="flex:1;">▶ PULL</button>
+        <button type="button" class="btn-green" data-start="LEGS" style="flex:1;">▶ LEGS</button>
+      </div>
+      <button type="button" id="logPauseBtn" style="width:100%;">😴 Zabeleži prost dan (Pavza ${c.PAUSE}/2)</button>
+    </div>
+
+    <div class="card">
+      <div class="row" style="justify-content:space-between;">
+        <h2>Statistika & Zadnji dnevi</h2>
+        <span class="tag">Skupaj treningov: ${totalWorkouts}</span>
+      </div>
+      ${recent.length ? recent.map(r => `<div class="hist-row"><span>${r.type === 'PAUSE' ? '😴 Prost dan (Pavza)' : '🏋️ ' + r.type}</span><span style="color:#94a3b8;">${r.date}</span></div>`).join('') : '<div style="font-size:13px;color:#94a3b8;">Še ni zabeleženih dni. Začni prvi trening zgoraj!</div>'}
+    </div>`;
+
+  root.querySelectorAll('button[data-start]').forEach(btn => {
+    btn.onclick = () => startSmartWorkout(btn.dataset.start);
+  });
+  document.getElementById('logPauseBtn').onclick = () => finishWorkout('PAUSE');
+}
+
 let activeRestTarget = null;
 function getPrevReps(ex) {
   if (Array.isArray(ex.prevReps) && ex.prevReps.length > 0) return ex.prevReps;
@@ -315,6 +426,14 @@ function renderSession() {
     (gdocsCfg.docUrl ? `<a href="${gdocsCfg.docUrl}" target="_blank"><button type="button">📄 Odpri Doc</button></a>` : '');
   cCard.appendChild(syncWrap);
   document.getElementById('syncGdocsBtn').onclick = () => syncToGoogleDocs(false);
+  const finBtn = document.createElement('button');
+  finBtn.type = 'button';
+  finBtn.className = 'btn-green';
+  finBtn.style.width = '100%';
+  finBtn.style.marginTop = '8px';
+  finBtn.textContent = '🏁 Zaključi trening (' + activeDay + ')';
+  finBtn.onclick = () => finishWorkout(activeDay);
+  cCard.appendChild(finBtn);
 }
 
 function solvePlates() {
@@ -374,7 +493,8 @@ function renderGear() {
 
 function switchTab(id) {
   document.querySelectorAll('.tab').forEach(x => x.classList.toggle('active', x.dataset.tab === id));
-  ['prep', 'session', 'calc', 'gear'].forEach(t => document.getElementById('tab-' + t).hidden = (t !== id));
+  ['home', 'prep', 'session', 'calc', 'gear'].forEach(t => document.getElementById('tab-' + t).hidden = (t !== id));
+  if (id === 'home') renderHome();
   if (id === 'prep') renderPrep(); if (id === 'session') renderSession(); if (id === 'calc') solvePlates(); if (id === 'gear') renderGear();
 }
 
@@ -398,5 +518,5 @@ document.addEventListener('DOMContentLoaded', () => {
   const step = (d) => { const el = document.getElementById('targetWeightInput'); el.value = Math.max(0.5, +((parseFloat(el.value) || 0) + d).toFixed(2)); solvePlates(); };
   document.getElementById('calcStepDownBig').onclick = () => step(-0.5); document.getElementById('calcStepDown').onclick = () => step(-0.25);
   document.getElementById('calcStepUp').onclick = () => step(0.25); document.getElementById('calcStepUpBig').onclick = () => step(0.5);
-  renderPrep();
+  renderHome();
 });

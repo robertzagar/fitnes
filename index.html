@@ -3,10 +3,10 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
-  <title>Fitnes — Prep, Trening & Kalkulator</title>
+  <title>Fitnes — Domov, Trening & Kalkulator</title>
   <link rel="manifest" href="./manifest.json">
   <link rel="apple-touch-icon" href="./icon-192.png">
-  <link rel="stylesheet" href="./style.css?v=11">
+  <link rel="stylesheet" href="./style.css?v=12">
 </head>
 <body>
   <header>
@@ -16,13 +16,18 @@
   </header>
 
   <nav class="tabs">
-    <button type="button" class="tab active" data-tab="prep">1. Priprava</button>
-    <button type="button" class="tab" data-tab="session">2. Trening</button>
+    <button type="button" class="tab active" data-tab="home">Domov</button>
+    <button type="button" class="tab" data-tab="prep">Priprava</button>
+    <button type="button" class="tab" data-tab="session">Trening</button>
     <button type="button" class="tab" data-tab="calc">Kalkulator</button>
     <button type="button" class="tab" data-tab="gear">Oprema</button>
   </nav>
 
-  <main id="tab-prep">
+  <main id="tab-home">
+    <div id="homeStatsBox" class="stack"></div>
+  </main>
+
+  <main id="tab-prep" hidden>
     <div class="day-bar">
       <button type="button" class="day-btn active" data-day="PUSH">PUSH</button>
       <button type="button" class="day-btn" data-day="PULL">PULL</button>
@@ -37,6 +42,7 @@
       <button type="button" class="day-btn" data-day="PULL">PULL</button>
       <button type="button" class="day-btn" data-day="LEGS">LEGS + CORE</button>
     </div>
+    <div id="sessionBanner" class="diff-box add-line" hidden></div>
     <div id="sessionBox" class="stack"></div>
     <div id="cardioCard" class="card"></div>
   </main>
@@ -45,11 +51,7 @@
     <div class="card">
       <h2>Pametni izračun plošč (iz zaloge)</h2>
       <div class="row">
-        <select id="calcGear">
-          <option value="50mm">50mm gear (palica 4 kg)</option>
-          <option value="beton_db">Beton ročka (0.5 kg)</option>
-          <option value="beton_bb">Beton dolga palica (2.5 kg)</option>
-        </select>
+        <select id="calcGear"></select>
         <select id="calcCount">
           <option value="1">1× (ena palica / ročka)</option>
           <option value="2">2× (par ročk hkrati)</option>
@@ -62,7 +64,7 @@
         <button id="calcStepUp" type="button">+0.25</button>
         <button id="calcStepUpBig" type="button">+0.5</button>
       </div>
-      <label class="chk"><input id="useMicroBag" type="checkbox" checked> Dodaj vrečki vijakov (2×180g = +0.36 kg na ročko)</label>
+      <label class="chk"><input id="useMicroBag" type="checkbox" checked> Dodaj vrečki vijakov (+micro)</label>
       <div id="calcResult" class="calc-box"></div>
     </div>
   </main>
@@ -71,23 +73,8 @@
     <div id="gearList" class="stack"></div>
   </main>
 
-  <footer><span id="appVer" title="Tapni za osvežitev">v11 🔄</span></footer>
-  <script src="./data.js?v=11"></script>
-  <script src="./app.js?v=11"></script>
-  <script>
-    if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('./sw.js').then(r => r.update());
-      navigator.serviceWorker.addEventListener('controllerchange', () => location.reload());
-    }
-    document.getElementById('appVer')?.addEventListener('click', async () => {
-      if ('caches' in window) { const ks = await caches.keys(); await Promise.all(ks.map(k => caches.delete(k))); }
-      if ('serviceWorker' in navigator) { const rs = await navigator.serviceWorker.getRegistrations(); await Promise.all(rs.map(r => r.unregister())); }
-      location.reload(true);
-    });
-    let deferredPrompt = null;
-    const instBtn = document.getElementById('installBtn');
-    window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferredPrompt = e; instBtn.hidden = false; });
-    instBtn.onclick = async () => { if (!deferredPrompt) return; deferredPrompt.prompt(); await deferredPrompt.userChoice; deferredPrompt = null; instBtn.hidden = true; };
-  </script>
+  <footer><span id="appVer" title="Tapni za osvežitev">v12 🔄</span></footer>
+  <script src="./data.js?v=12"></script>
+  <script src="./app.js?v=12"></script>
 </body>
 </html>
