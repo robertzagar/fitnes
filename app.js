@@ -197,8 +197,17 @@ function renderPrep() {
     }
   }
 
+  const curDesc = currentSetup.gearKey === 'none'
+    ? 'Prazna oprema (še ni nastavljeno)'
+    : `${findBarAndGroup(currentSetup.gearKey).bar?.name || currentSetup.gearKey}: ` +
+      (Object.entries(currentSetup.plates || {}).filter(([,q]) => q > 0).map(([w,q]) => `${q}×${w}kg`).join(' + ') || 'samo palica') +
+      (currentSetup.micro ? ' + vrečki' : '');
   const box = document.getElementById('prepBox');
   box.innerHTML = `
+    <div class="row" style="justify-content:space-between;background:#0d1117;border:1px solid #30363d;border-radius:9px;padding:6px 10px;font-size:12px;">
+      <span style="color:#94a3b8;">Trenutno na opremi: <strong style="color:#e2e8f0;">${curDesc}</strong></span>
+      <button type="button" id="resetCurSetupBtn" style="padding:3px 7px;font-size:11px;">Pospravljeno</button>
+    </div>
     <div class="row" style="justify-content:space-between;"><span class="tag">Vaja ${prepIdx + 1} / ${day.exercises.length}</span><span class="tag">${ex.sets} × ${ex.minReps}–${ex.maxReps}</span></div>
     <h2>${ex.name}</h2>
     <div class="meta"><span>Zadnjič: <strong>${getPrevReps(ex).join(', ')}</strong></span><span>•</span><span>${load.formula}</span></div>
@@ -214,6 +223,7 @@ function renderPrep() {
     ex.note = `Added ${String(d.getDate()).padStart(2,'0')}.${String(d.getMonth()+1).padStart(2,'0')}.${String(d.getFullYear()).slice(-2)} -> ${nextKg}kg`;
     saveStore(); renderPrep();
   };
+  document.getElementById('resetCurSetupBtn').onclick = () => { currentSetup = { gearKey: 'none', plates: {}, micro: false }; saveStore(); renderPrep(); };
   document.getElementById('prevPrepBtn').onclick = () => { prepIdx = Math.max(0, prepIdx - 1); renderPrep(); };
   document.getElementById('confirmPrepBtn').onclick = () => {
     currentSetup = { gearKey: ex.gearKey, plates: { ...load.perSide }, micro: !!load.micro }; saveStore();
@@ -261,6 +271,9 @@ function renderSession() {
         if (btn.dataset.act === 'ok') {
           st.done = true;
           getPrevReps(ex)[i] = st.reps;
+          if (ex.gearKey !== 'bw') {
+            currentSetup = { gearKey: ex.gearKey, plates: { ...load.perSide }, micro: !!load.micro };
+          }
           if (i === 0 && ex.justBumped) {
             for (let k = 1; k < sessionState[ex.id].length; k++) {
               if (!sessionState[ex.id][k].done) {
