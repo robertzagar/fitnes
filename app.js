@@ -1,3 +1,4 @@
+let activeRestTarget = null;
 function getPrevReps(ex) {
   if (Array.isArray(ex.prevReps) && ex.prevReps.length > 0) return ex.prevReps;
   const n = Math.max(1, parseInt(ex.sets, 10) || 3);
