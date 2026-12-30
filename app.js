@@ -363,8 +363,36 @@ function findBarAndGroup(gearKey) {
   return { group: firstGroup, bar: (firstGroup.bars && firstGroup.bars[0]) || { weight: 0 } };
 }
 
-function computeLoad(gearKey, count, targetKg, allowMicro) {
-  if (gearKey === 'bw') return { actual: 0, micro: 0, perSide: {}, formula: 'Bodyweight' };
+function getGroupKeyForBar(gearKey) {
+  for (const [gKey, g] of Object.entries(store.gear || {})) {
+    if (gKey === gearKey || (g.bars || []).some(b => b.id === gearKey)) return gKey;
+  }
+  return null;
+}
+
+function getReservedPlatesForOtherBars(targetGearKey, dayExercises, upToIdx) {
+  const targetGroup = getGroupKeyForBar(targetGearKey);
+  if (!targetGroup) return {};
+  const reserved = {};
+  // Najprej preštej plošče na ostalih palicah iste skupine, ki se uporabljajo v tem dnevu pred trenutno vajo
+  const usedInDay = {};
+  for (let i = 0; i < upToIdx; i++) {
+    const prevEx = dayExercises[i];
+    if (!prevEx || prevEx.gearKey === 'bw' || prevEx.gearKey === targetGearKey) continue;
+    if (getGroupKeyForBar(prevEx.gearKey) !== targetGroup) continue;
+    const prevLoad = computeLoad(prevEx.gearKey, prevEx.count, prevEx.weightKg, prevEx.microBag, usedInDay);
+    usedInDay[prevEx.gearKey] = prevLoad;
+  }
+  Object.values(usedInDay).forEach(ld => {
+    Object.entries(ld.perSide || {}).forEach(([w, pairsPerItem]) => {
+      reserved[w] = (reserved[w] || 0) + pairsPerItem * 2 * (ld.count || 1);
+    });
+  });
+  return reserved;
+}
+
+function computeLoad(gearKey, count, targetKg, allowMicro, reservedMap = {}) {
+  if (gearKey === 'bw') return { actual: 0, micro: 0, perSide: {}, count: 1, formula: 'Bodyweight' };
   const { group, bar } = findBarAndGroup(gearKey);
   const barW = bar ? bar.weight : 0;
   const pool = JSON.parse(JSON.stringify(group.plates || [])).sort((a, b) => b.weight - a.weight);
@@ -373,14 +401,15 @@ function computeLoad(gearKey, count, targetKg, allowMicro) {
   let rem = Math.max(0, (targetKg - barW - microAdd) / 2);
   const perSide = {};
   for (const p of pool) {
-    const maxPairs = Math.floor(p.qty / (2 * count));
+    const availQty = Math.max(0, p.qty - (reservedMap[p.weight] || 0));
+    const maxPairs = Math.floor(availQty / (2 * count));
     const take = Math.min(maxPairs, Math.floor((rem + 1e-6) / p.weight));
     if (take > 0) { perSide[p.weight] = take; rem = Math.max(0, rem - take * p.weight); }
   }
   const actual = +(barW + microAdd + Object.entries(perSide).reduce((s, [w, q]) => s + parseFloat(w) * q * 2, 0)).toFixed(2);
   const parts = Object.entries(perSide).sort((a, b) => b[0] - a[0]).map(([w, q]) => q > 1 ? `${q}×(${w})` : `${w}`);
   const formula = (parts.length ? parts.join('+') + '+' : '') + `bar${microAdd ? `+${microAdd}kg` : ''} = ${actual}kg`;
-  return { actual, micro: microAdd, perSide, formula };
+  return { actual, micro: microAdd, perSide, count, formula };
 }
 
 function suggestNextStep(ex) {
@@ -437,8 +466,9 @@ function renderPrep() {
   if (prepIdx >= day.exercises.length) prepIdx = 0;
   const ex = day.exercises[prepIdx];
   const maxedLast = getPrevReps(ex).every(r => r >= ex.maxReps);
+  const reserved = getReservedPlatesForOtherBars(ex.gearKey, day.exercises || [], prepIdx);
   const nextKg = suggestNextStep(ex);
-  const load = computeLoad(ex.gearKey, ex.count, ex.weightKg, ex.microBag);
+  const load = computeLoad(ex.gearKey, ex.count, ex.weightKg, ex.microBag, reserved);
 
   const bState = getBarState(ex.gearKey);
   const barInfo = findBarAndGroup(ex.gearKey).bar;
@@ -501,7 +531,8 @@ function renderSession() {
   box.innerHTML = '';
   (day.exercises || []).forEach((ex, exIdx) => {
     if (!sessionState[ex.id]) sessionState[ex.id] = getPrevReps(ex).map(r => ({ reps: r, done: false }));
-    const load = computeLoad(ex.gearKey, ex.count, ex.weightKg, ex.microBag);
+    const reserved = getReservedPlatesForOtherBars(ex.gearKey, day.exercises || [], exIdx);
+    const load = computeLoad(ex.gearKey, ex.count, ex.weightKg, ex.microBag, reserved);
     const card = document.createElement('div'); card.className = 'card';
     const firstUndoneIdx = sessionState[ex.id].findIndex(s => !s.done);
     card.innerHTML = `<h2>${ex.name}</h2><div class="meta"><span class="tag">${load.formula}</span><span class="tag">Pavza: ${ex.restSec ? (ex.restSec/60)+' min' : '0 min'}</span></div>` +
