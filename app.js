@@ -63,12 +63,12 @@ function isFirstExercisePrepped(dayKey) {
   const day = (store.days && store.days[dayKey]) || window.DEFAULT_FITNES.days[dayKey];
   const ex = day && day.exercises && day.exercises[0];
   if (!ex || ex.gearKey === 'bw') return true;
-  if (currentSetup.gearKey !== ex.gearKey) return false;
+  const bState = getBarState(ex.gearKey);
   const load = computeLoad(ex.gearKey, ex.count, ex.weightKg, ex.microBag);
-  if (!!load.micro !== !!currentSetup.micro) return false;
-  const keys = new Set(Object.keys(currentSetup.plates || {}).concat(Object.keys(load.perSide || {})));
+  if (!!load.micro !== !!bState.micro) return false;
+  const keys = new Set(Object.keys(bState.plates || {}).concat(Object.keys(load.perSide || {})));
   for (const k of keys) {
-    if ((currentSetup.plates[k] || 0) !== (load.perSide[k] || 0)) return false;
+    if ((bState.plates[k] || 0) !== (load.perSide[k] || 0)) return false;
   }
   return true;
 }
@@ -273,7 +273,22 @@ let currentSetup = JSON.parse(localStorage.getItem('fitnes_cur_setup') || 'null'
 let sessionState = {};
 let timerInt = null, timerRemain = 0, audioCtx = null;
 
+let barStates = JSON.parse(localStorage.getItem('fitnes_bar_states_v1') || 'null') || {};
+if (Object.keys(barStates).length === 0 && currentSetup && currentSetup.gearKey && currentSetup.gearKey !== 'none') {
+  barStates[currentSetup.gearKey] = { plates: { ...(currentSetup.plates || {}) }, micro: !!currentSetup.micro };
+}
+function getBarState(gearKey) {
+  return barStates[gearKey] || { plates: {}, micro: false };
+}
+function setBarState(gearKey, plates, micro) {
+  barStates[gearKey] = { plates: { ...(plates || {}) }, micro: !!micro };
+  currentSetup = { gearKey, plates: { ...(plates || {}) }, micro: !!micro };
+  localStorage.setItem('fitnes_bar_states_v1', JSON.stringify(barStates));
+  localStorage.setItem('fitnes_cur_setup', JSON.stringify(currentSetup));
+}
+
 function saveStore() {
+  localStorage.setItem('fitnes_bar_states_v1', JSON.stringify(barStates));
   localStorage.setItem('fitnes_store_v2', JSON.stringify(store));
   localStorage.setItem('fitnes_cur_setup', JSON.stringify(currentSetup));
 }
@@ -378,51 +393,86 @@ function suggestNextStep(ex) {
   return +(cur.actual + 1.0).toFixed(2);
 }
 
+function buildOrderedPlateDiff(curPlates, targetPlates) {
+  // Predpostavimo, da so plošče na palici zložene standardno: največje znotraj, najmanjše zunaj.
+  // Najti moramo skupno notranje jedro plošč, ki ostane nedotaknjeno!
+  const allW = Array.from(new Set(Object.keys(curPlates || {}).concat(Object.keys(targetPlates || {})).map(Number))).sort((a, b) => b - a);
+  const keep = [];
+  const toRemove = [];
+  const toAdd = [];
+  let coreBroken = false;
+
+  for (const w of allW) {
+    const c = (curPlates && curPlates[w]) || 0;
+    const t = (targetPlates && targetPlates[w]) || 0;
+    if (!coreBroken && c === t) {
+      if (c > 0) keep.push({ w, q: c });
+    } else if (!coreBroken && c > 0 && t > 0) {
+      const common = Math.min(c, t);
+      keep.push({ w, q: common });
+      if (c > common) toRemove.push({ w, q: c - common });
+      if (t > common) toAdd.push({ w, q: t - common });
+      coreBroken = true;
+    } else {
+      coreBroken = true;
+      if (c > 0) toRemove.push({ w, q: c });
+      if (t > 0) toAdd.push({ w, q: t });
+    }
+  }
+
+  // Snemamo od ZUNAJ navznoter (od najmanjše plošče proti večji)
+  toRemove.sort((a, b) => a.w - b.w);
+  // Natikamo od ZNOTRAJ navzven (od največje plošče proti manjši)
+  toAdd.sort((a, b) => b.w - a.w);
+
+  const lines = [];
+  keep.forEach(x => lines.push(`<div class="keep-line">= Pusti znotraj: ${x.q}× ${x.w} kg na vsaki strani</div>`));
+  toRemove.forEach(x => lines.push(`<div class="rem-line">- Najprej snemi (od zunaj): ${x.q}× ${x.w} kg z vsake strani</div>`));
+  toAdd.forEach(x => lines.push(`<div class="add-line">+ Nato natakni: ${x.q}× ${x.w} kg na vsako stran</div>`));
+  return lines;
+}
+
 function renderPrep() {
-  const day = store.days[activeDay];
+  const day = (store.days && store.days[activeDay]) || window.DEFAULT_FITNES.days[activeDay];
   if (prepIdx >= day.exercises.length) prepIdx = 0;
   const ex = day.exercises[prepIdx];
   const maxedLast = getPrevReps(ex).every(r => r >= ex.maxReps);
   const nextKg = suggestNextStep(ex);
   const load = computeLoad(ex.gearKey, ex.count, ex.weightKg, ex.microBag);
-  const sameGear = currentSetup.gearKey === ex.gearKey;
-  const allWeights = new Set(Object.keys(sameGear ? currentSetup.plates : {}).concat(Object.keys(load.perSide)));
+
+  const bState = getBarState(ex.gearKey);
+  const barInfo = findBarAndGroup(ex.gearKey).bar;
+  const barTitle = ex.gearKey === 'bw' ? 'Lastna teža' : `${barInfo?.name || ex.gearKey} (${barInfo?.weight || 0} kg)`;
+
   const diffLines = [];
-  if (ex.gearKey === 'bw') diffLines.push('<div class="keep-line">Brez uteži (lastna teža)</div>');
-  else if (!sameGear) {
-    diffLines.push(`<div class="add-line">+ Vzemi ${ex.gearKey === '50mm' ? '50mm palico (4 kg)' : ex.gearKey === 'beton_db' ? 'Beton ročki (0.5 kg)' : 'Beton dolgo palico (2.5 kg)'}</div>`);
-    Object.entries(load.perSide).forEach(([w, q]) => diffLines.push(`<div class="add-line">+ Dodaj ${q}× ${w} kg na vsako stran</div>`));
-    if (load.micro) diffLines.push('<div class="add-line">+ Dodaj 2× 180g vrečki vijakov (+0.36 kg)</div>');
+  if (ex.gearKey === 'bw') {
+    diffLines.push('<div class="add-line">✅ Brez uteži (lastna teža)</div>');
   } else {
-    allWeights.forEach(w => {
-      const oldQ = currentSetup.plates[w] || 0, newQ = load.perSide[w] || 0;
-      if (newQ > oldQ) diffLines.push(`<div class="add-line">+ Dodaj ${newQ - oldQ}× ${w} kg na vsako stran</div>`);
-      else if (newQ < oldQ) diffLines.push(`<div class="rem-line">- Odstrani ${oldQ - newQ}× ${w} kg z vsake strani</div>`);
-      else if (newQ > 0) diffLines.push(`<div class="keep-line">= Pusti ${newQ}× ${w} kg na vsaki strani</div>`);
-    });
-    if (load.micro && !currentSetup.micro) diffLines.push('<div class="add-line">+ Dodaj 2× 180g vrečki vijakov (+0.36 kg)</div>');
-    if (!load.micro && currentSetup.micro) diffLines.push('<div class="rem-line">- Odstrani vrečki vijakov (0.36 kg)</div>');
+    diffLines.push(...buildOrderedPlateDiff(bState.plates, load.perSide));
+    if (load.micro && !bState.micro) diffLines.push('<div class="add-line">+ Dodaj 2× 180g vrečki vijakov (+0.36 kg)</div>');
+    if (!load.micro && bState.micro) diffLines.push('<div class="rem-line">- Odstrani vrečki vijakov (0.36 kg)</div>');
     if (!diffLines.some(l => l.includes('add-line') || l.includes('rem-line'))) {
       diffLines.unshift('<div class="add-line" style="font-size:14.5px;margin-bottom:4px;">✅ Že pripravljeno — ničesar ni treba spreminjati!</div>');
     }
   }
 
-  const curDesc = currentSetup.gearKey === 'none'
-    ? 'Prazna oprema (še ni nastavljeno)'
-    : `${findBarAndGroup(currentSetup.gearKey).bar?.name || currentSetup.gearKey}: ` +
-      (Object.entries(currentSetup.plates || {}).filter(([,q]) => q > 0).map(([w,q]) => `${q}×${w}kg`).join(' + ') || 'samo palica') +
-      (currentSetup.micro ? ' + vrečki' : '');
+  const curPlatesTxt = Object.entries(bState.plates || {})
+    .filter(([, q]) => q > 0)
+    .sort((a, b) => Number(b[0]) - Number(a[0]))
+    .map(([w, q]) => `${q}× ${w} kg`)
+    .join(' + ') || 'samo prazna palica';
+
   const box = document.getElementById('prepBox');
   box.innerHTML = `
-    <div class="row" style="justify-content:space-between;background:#0d1117;border:1px solid #30363d;border-radius:9px;padding:6px 10px;font-size:12px;">
-      <span style="color:#94a3b8;">Trenutno na opremi: <strong style="color:#e2e8f0;">${curDesc}</strong></span>
-      <button type="button" id="resetCurSetupBtn" style="padding:3px 7px;font-size:11px;">Pospravljeno</button>
+    <div class="row" style="justify-content:space-between;background:#0d1117;border:1px solid #30363d;border-radius:9px;padding:7px 10px;font-size:12.5px;">
+      <span style="color:#94a3b8;">Trenutno na <strong style="color:#38bdf8;">${barTitle}</strong>:<br><strong style="color:#f8fafc;">${ex.gearKey === 'bw' ? 'Brez opreme' : curPlatesTxt + (bState.micro ? ' + vrečki' : '')}</strong></span>
+      ${ex.gearKey !== 'bw' ? '<button type="button" id="resetCurSetupBtn" style="padding:4px 8px;font-size:11px;">Pospravljeno</button>' : ''}
     </div>
     <div class="row" style="justify-content:space-between;"><span class="tag">Vaja ${prepIdx + 1} / ${day.exercises.length}</span><span class="tag">${ex.sets} × ${ex.minReps}–${ex.maxReps}</span></div>
     <h2>${ex.name}</h2>
     <div class="meta"><span>Zadnjič: <strong>${getPrevReps(ex).join(', ')}</strong></span><span>•</span><span>${load.formula}</span></div>
     ${maxedLast && ex.gearKey !== 'bw' ? `<div class="diff-box" style="border-color:#10b981;"><div style="color:#34d399;font-weight:800;margin-bottom:6px;">⬆️ Zadnjič si dosegel vse ponovitve (${getPrevReps(ex).join('/')})!</div><button type="button" class="btn-green" id="bumpWeightBtn">Povišaj na ${nextKg} kg (min. korak${ex.microBag ? ', brez vrečk' : ''})</button></div>` : ''}
-    <div class="diff-box"><div style="font-weight:800;margin-bottom:4px;">Kaj spremeniti na palici:</div>${diffLines.join('')}</div>
+    <div class="diff-box"><div style="font-weight:800;margin-bottom:4px;">Koraki priprave (od zunaj navznoter):</div>${diffLines.join('')}</div>
     <div class="row"><button type="button" id="prevPrepBtn">◀ Nazaj</button><button type="button" class="btn-blue" id="confirmPrepBtn" style="flex:1;">Pripravljeno ➔ Naslednja</button></div>
     <button type="button" class="btn-green" id="goSessionBtn">▶ Začni trening zdaj</button>`;
 
@@ -433,14 +483,16 @@ function renderPrep() {
     ex.note = `Added ${String(d.getDate()).padStart(2,'0')}.${String(d.getMonth()+1).padStart(2,'0')}.${String(d.getFullYear()).slice(-2)} -> ${nextKg}kg`;
     saveStore(); renderPrep();
   };
-  document.getElementById('resetCurSetupBtn').onclick = () => { currentSetup = { gearKey: 'none', plates: {}, micro: false }; saveStore(); renderPrep(); };
+  const rstBtn = document.getElementById('resetCurSetupBtn');
+  if (rstBtn) rstBtn.onclick = () => { setBarState(ex.gearKey, {}, false); renderPrep(); };
   document.getElementById('prevPrepBtn').onclick = () => { prepIdx = Math.max(0, prepIdx - 1); renderPrep(); };
   document.getElementById('confirmPrepBtn').onclick = () => {
-    currentSetup = { gearKey: ex.gearKey, plates: { ...load.perSide }, micro: !!load.micro }; saveStore();
+    setBarState(ex.gearKey, load.perSide, load.micro);
     if (prepIdx < day.exercises.length - 1) { prepIdx++; renderPrep(); } else switchTab('session');
   };
   document.getElementById('goSessionBtn').onclick = () => {
-    currentSetup = { gearKey: ex.gearKey, plates: { ...load.perSide }, micro: !!load.micro }; saveStore(); switchTab('session');
+    setBarState(ex.gearKey, load.perSide, load.micro);
+    switchTab('session');
   };
 }
 
@@ -482,7 +534,7 @@ function renderSession() {
           st.done = true;
           getPrevReps(ex)[i] = st.reps;
           if (ex.gearKey !== 'bw') {
-            currentSetup = { gearKey: ex.gearKey, plates: { ...load.perSide }, micro: !!load.micro };
+            setBarState(ex.gearKey, load.perSide, load.micro);
           }
           if (i === 0 && ex.justBumped) {
             for (let k = 1; k < sessionState[ex.id].length; k++) {
