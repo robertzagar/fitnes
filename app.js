@@ -87,10 +87,16 @@ function startSmartWorkout(dayKey) {
   }
 }
 
-function finishWorkout(type) {
+function formatSlDate(d) {
+  return `${String(d.getDate()).padStart(2,'0')}.${String(d.getMonth()+1).padStart(2,'0')}.${d.getFullYear()}`;
+}
+
+function finishWorkout(type, daysAgo = 0) {
   const d = new Date();
-  const dateStr = `${String(d.getDate()).padStart(2,'0')}.${String(d.getMonth()+1).padStart(2,'0')}.${d.getFullYear()}`;
-  workoutLog.unshift({ ts: Date.now(), date: dateStr, type });
+  d.setDate(d.getDate() - daysAgo);
+  const dateStr = formatSlDate(d);
+  workoutLog.unshift({ ts: d.getTime(), date: dateStr, type });
+  workoutLog.sort((a, b) => b.ts - a.ts);
   if (workoutLog.length > 120) workoutLog.length = 120;
   saveLog();
   if (type !== 'PAUSE') {
@@ -132,7 +138,10 @@ function renderHome() {
         <button type="button" class="btn-green" data-start="PULL" style="flex:1;">▶ PULL</button>
         <button type="button" class="btn-green" data-start="LEGS" style="flex:1;">▶ LEGS</button>
       </div>
-      <button type="button" id="logPauseBtn" style="width:100%;">😴 Zabeleži prost dan (Pavza ${c.PAUSE}/2)</button>
+      <div class="row" style="width:100%;">
+        <button type="button" id="logPauseBtn" style="flex:1;">😴 Pavza danes (${c.PAUSE}/2)</button>
+        <button type="button" id="logPauseYestBtn" style="flex:1;">😴 Pavza včeraj</button>
+      </div>
     </div>
 
     <div class="card">
@@ -187,13 +196,41 @@ function renderHome() {
         <h2>Zadnji dnevi (zadnjih 14)</h2>
         <span class="tag">Skupaj: ${totalWorkouts}</span>
       </div>
-      ${recent.length ? recent.map(r => `<div class="hist-row"><span>${r.type === 'PAUSE' ? '😴 Prost dan (Pavza)' : '🏋️ ' + r.type}</span><span style="color:#94a3b8;">${r.date}</span></div>`).join('') : '<div style="font-size:13px;color:#94a3b8;">Še ni zabeleženih dni. Začni prvi trening zgoraj!</div>'}
+      ${recent.length ? recent.map((r, idx) => `<div class="hist-row" style="align-items:center;">
+  <span>${r.type === 'PAUSE' ? '😴 Prost dan (Pavza)' : '🏋️ ' + r.type}</span>
+  <div class="row">
+    <span style="color:#94a3b8;">${r.date}</span>
+    <button type="button" data-hback="${idx}" title="Premakni 1 dan nazaj" style="padding:2px 6px;font-size:11px;">-1d</button>
+    <button type="button" data-hdel="${idx}" title="Izbriši" style="padding:2px 6px;font-size:11px;color:#fca5a5;">✕</button>
+  </div>
+</div>`).join('') : '<div style="font-size:13px;color:#94a3b8;">Še ni zabeleženih dni. Začni prvi trening zgoraj!</div>'}
     </div>`;
 
   root.querySelectorAll('button[data-start]').forEach(btn => {
     btn.onclick = () => startSmartWorkout(btn.dataset.start);
   });
-  document.getElementById('logPauseBtn').onclick = () => finishWorkout('PAUSE');
+  document.getElementById('logPauseBtn').onclick = () => finishWorkout('PAUSE', 0);
+  document.getElementById('logPauseYestBtn').onclick = () => finishWorkout('PAUSE', 1);
+  root.querySelectorAll('button[data-hback]').forEach(btn => {
+    btn.onclick = () => {
+      const idx = parseInt(btn.dataset.hback, 10);
+      const item = workoutLog[idx];
+      if (!item) return;
+      const dt = new Date(item.ts);
+      dt.setDate(dt.getDate() - 1);
+      item.ts = dt.getTime();
+      item.date = formatSlDate(dt);
+      workoutLog.sort((a, b) => b.ts - a.ts);
+      saveLog(); renderHome();
+    };
+  });
+  root.querySelectorAll('button[data-hdel]').forEach(btn => {
+    btn.onclick = () => {
+      const idx = parseInt(btn.dataset.hdel, 10);
+      workoutLog.splice(idx, 1);
+      saveLog(); renderHome();
+    };
+  });
   const seedBtn = document.getElementById('seedMilestonesBtn');
   if (seedBtn) seedBtn.onclick = seedMay2026Milestones;
   const editGBtn = document.getElementById('toggleEditGoalsBtn');

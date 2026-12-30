@@ -1,5 +1,5 @@
-const CACHE = 'fitnes-v21';
-const ASSETS = ['./', './index.html', './style.css?v=21', './data.js?v=21', './app.js?v=21', './manifest.json', './icon-192.png', './icon-512.png'];
+const CACHE = 'fitnes-v22';
+const ASSETS = ['./', './index.html', './style.css?v=22', './data.js?v=22', './app.js?v=22', './manifest.json', './icon-192.png', './icon-512.png'];
 self.addEventListener('install', e => {
   self.skipWaiting();
   e.waitUntil(caches.open(CACHE).then(c => Promise.allSettled(ASSETS.map(u => c.add(u)))));
